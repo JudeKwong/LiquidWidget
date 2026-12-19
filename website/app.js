@@ -24,7 +24,6 @@
 
   let W = 0;
   let H = 0;
-  let frame = 0;
 
   function resize() {
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
@@ -69,7 +68,6 @@
     ctx.fillStyle = veil;
     ctx.fillRect(0, 0, W, H);
 
-    // 细网格，给玻璃一点可读的折射纹理
     ctx.strokeStyle = 'rgba(190, 214, 255, 0.035)';
     ctx.lineWidth = 1;
     const step = 64;
@@ -109,124 +107,19 @@
   });
   if (!reduceMotion.matches) requestAnimationFrame(loop);
 
-  /* ── 玻璃组件挂载 ── */
+  /* ── 玻璃按钮 ── */
 
-  const handles = [];
   const baseOptions = { theme: 'dark', quality: 'auto', backdrop, reflection: 'soft', appearance: 'persistent' };
-  let frostHandle = null;
-  let pressHandle = null;
-  let tabsHandle = null;
-
-  function mount(fn, target, options) {
-    try {
-      const handle = fn(target, { ...baseOptions, ...options });
-      if (handle) handles.push(handle);
-      return handle;
-    } catch (err) {
-      console.warn('Qyin glass:', err.message);
-      return null;
-    }
-  }
 
   if (glass) {
-    for (const el of document.querySelectorAll('.qg-btn')) mount(glass.button, el);
-
-    tabsHandle = mount(glass.tabs, '#styleTabs', {
-      reflection: 'soft',
-      onSelect: (index) => applyPreset(index),
-    });
-
-    frostHandle = mount(glass.slider, '#frost');
-    pressHandle = mount(glass.switch, '#pressOnly');
-
-    const frostEl = document.getElementById('frost');
-    const pressEl = document.getElementById('pressOnly');
-    frostEl?.addEventListener('input', (event) => updateFrost(event.target.value));
-    pressEl?.addEventListener('change', (event) => updateAppearance(event.target.checked));
-  }
-
-  // 组件表的镜片尺寸在挂载时测量；视口变化后重新挂载，避免旧宽度把页面撑出横向滚动。
-  let remountTimer = 0;
-  window.addEventListener('resize', () => {
-    if (!glass || !tabsHandle) return;
-    clearTimeout(remountTimer);
-    remountTimer = window.setTimeout(() => {
-      const index = handles.indexOf(tabsHandle);
-      if (index >= 0) handles.splice(index, 1);
-      try { tabsHandle.destroy(); } catch { /* 已卸载 */ }
-      tabsHandle = mount(glass.tabs, '#styleTabs', {
-        reflection: presets[currentPreset]?.reflection || 'soft',
-        onSelect: (i) => applyPreset(i),
-      });
-      applyPreset(currentPreset);
-    }, 240);
-  }, { passive: true });
-
-  /* ── 三套搭配 + 参数 ── */
-
-  const presets = [
-    { reflection: 'soft', appearance: 'persistent', thickness: 1, refraction: 1, frost: 1, hint: '自然融合 · 柔和反光，常驻显现' },
-    { reflection: 'subtle', appearance: 'interaction', thickness: 1, refraction: 1, frost: 1, hint: '低调微光 · 静止接近原样，按住才浮起' },
-    { reflection: 'crystal', appearance: 'persistent', thickness: 1.15, refraction: 1.2, frost: 1, hint: '晶莹通透 · 强方向高光，边沿色散明显' },
-  ];
-
-  const hint = document.getElementById('demoHint');
-  const pressOnly = document.getElementById('pressOnly');
-  const frostInput = document.getElementById('frost');
-  const frostOut = document.getElementById('frostOut');
-  let currentFrost = 1;
-  let currentPreset = 0;
-
-  function applyPreset(index) {
-    currentPreset = index;
-    const preset = presets[index] || presets[0];
-    currentFrost = preset.frost;
-    applyOptions({
-      reflection: preset.reflection,
-      appearance: preset.appearance,
-      thickness: preset.thickness,
-      refraction: preset.refraction,
-      frost: currentFrost,
-    });
-    if (hint) hint.textContent = preset.hint;
-    if (pressOnly) pressOnly.checked = preset.appearance === 'interaction';
-    pressHandle?.sync();
-    syncFrostUi();
-  }
-
-  function applyOptions(options) {
-    for (const handle of handles) {
-      try { handle.update(options); } catch { /* 卸载竞态忽略 */ }
+    for (const el of document.querySelectorAll('.qg-btn')) {
+      try {
+        glass.button(el, baseOptions);
+      } catch (err) {
+        console.warn('Qyin glass:', err.message);
+      }
     }
   }
-
-  function updateFrost(raw) {
-    const value = Number(raw);
-    if (!Number.isFinite(value)) return;
-    currentFrost = Math.max(0, Math.min(2, value / 50));
-    applyOptions({ frost: currentFrost });
-    if (frostOut) frostOut.textContent = Math.round((currentFrost / 2) * 100) + '%';
-    const stage = document.querySelector('.demo-stage');
-    if (stage) stage.style.setProperty('--demo-blur', (currentFrost * 6).toFixed(1) + 'px');
-  }
-
-  function updateAppearance(checked) {
-    applyOptions({ appearance: checked ? 'interaction' : 'persistent' });
-    if (hint) {
-      hint.textContent = checked
-        ? '按住才显现 · 松开后玻璃收回'
-        : presets[currentPreset].hint;
-    }
-  }
-
-  function syncFrostUi() {
-    if (!frostInput) return;
-    frostInput.value = String(Math.round((currentFrost / 2) * 100));
-    if (frostOut) frostOut.textContent = Math.round((currentFrost / 2) * 100) + '%';
-    frostHandle?.sync();
-  }
-
-  applyPreset(0);
 
   /* ── 卡片演示数据 ── */
 

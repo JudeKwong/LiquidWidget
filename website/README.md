@@ -55,9 +55,9 @@ Workers & Pages → Create → Pages → Upload assets，把 `website/` 里的�
 
 | 文件 | 用途 |
 | --- | --- |
-| `index.html` | 首页（导航 / 首屏 / 11 个功能 / 玻璃演示 / 下载） |
+| `index.html` | 首页（导航 / 首屏 / 11 个功能 / 下载） |
 | `styles.css` | 版式、玻璃卡片、响应式 |
-| `app.js` | 背景 canvas、玻璃组件挂载、演示参数、GitHub Release 下载链接 |
+| `app.js` | 背景 canvas、玻璃组件挂载、GitHub Release 下载链接 |
 | `glass/` | Qyin Liquid Glass 2.0.0（MIT，保留文件头） |
 | `_headers` | Cloudflare Pages 安全头与缓存策略 |
 | `robots.txt` / `sitemap.xml` | 搜索引擎 |

@@ -47,7 +47,6 @@
     </a>
     <div class="nav-links">
       <a href="#features">功能</a>
-      <a href="#glass">液态玻璃</a>
       <a href="#download">下载</a>
     </div>
     <div class="nav-actions">
@@ -121,50 +120,6 @@
     </div>
   </section>
 
-  <section class="section glass-section" id="glass">
-    <div class="glass-copy">
-      <p class="kicker">LIQUID GLASS</p>
-      <h2>不是半透明，<br>是真正的折射</h2>
-      <p class="section-lede">窗口最底层是一层抓屏材质：它读取窗口背后的桌面，逐像素弯折光线，再叠加色散与边沿高光。内层按钮、开关、滑杆则用同一套玻璃膜画法，保证整屏质感一致。</p>
-      <ul class="glass-points">
-        <li><span>01</span><div><b>真实桌面采样</b><p>抓屏 + 排除自身捕获，拖动时玻璃里的画面跟着移动。</p></div></li>
-        <li><span>02</span><div><b>自适应墨色</b><p>按背后亮度在白色与深色文字间平滑切换，亮壁纸上也读得清。</p></div></li>
-        <li><span>03</span><div><b>弹簧手感</b><p>按压、拖动、回弹都是欠阻尼弹簧；减少动态效果时自动收敛。</p></div></li>
-      </ul>
-    </div>
-
-    <div class="glass-demo">
-      <div class="demo-bar">
-        <div class="demo-tabs" id="styleTabs" role="tablist" aria-label="玻璃搭配">
-          <button role="tab" aria-selected="true" type="button">自然融合</button>
-          <button role="tab" aria-selected="false" type="button">低调微光</button>
-          <button role="tab" aria-selected="false" type="button">晶莹通透</button>
-        </div>
-        <a class="qg-btn demo-ghost" href="https://github.com/JudeKwong/LiquidWidget" target="_blank" rel="noopener">源码</a>
-      </div>
-
-      <div class="demo-stage">
-        <div class="demo-hint" id="demoHint">自然融合 · 柔和反光，常驻显现</div>
-        <button class="qg-btn demo-play" id="demoPlay" type="button" aria-label="试一下玻璃按压手感">
-          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6.2 18.4 12 9 17.8z" class="fill"/></svg>
-        </button>
-        <div class="demo-caption">按一下，感受弹簧回弹</div>
-      </div>
-
-      <div class="demo-controls">
-        <label class="demo-range">
-          <span>模糊</span>
-          <input id="frost" type="range" min="0" max="100" value="50" aria-label="玻璃模糊程度">
-          <output id="frostOut">50%</output>
-        </label>
-        <label class="demo-switch">
-          <span>按住才显现</span>
-          <input id="pressOnly" type="checkbox" aria-label="按住才显现">
-        </label>
-      </div>
-      <p class="demo-note">互动演示使用与桌面版相同的玻璃参数与弹簧；镜片下的背景是本页的实时绘制，不是视频。</p>
-    </div>
-  </section>
 
   <section class="section download" id="download">
     <div class="dl-panel">
@@ -210,10 +165,6 @@
 <script src="glass/core.js"></script>
 <script src="glass/optics.js"></script>
 <script src="glass/button.js"></script>
-<script src="glass/tabs.js"></script>
-<script src="glass/track.js"></script>
-<script src="glass/slider.js"></script>
-<script src="glass/switch.js"></script>
 <script src="app.js"></script>
 </body>
 </html>
