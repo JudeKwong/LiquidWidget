@@ -2,6 +2,12 @@
 
 静态站点，无构建步骤。`index.html` + `styles.css` + `app.js` + `glass/`（随包的 MIT 玻璃组件）。
 
+当前线上地址：
+
+- GitHub Pages：<https://judekwong.github.io/LiquidWidget/>（`.github/workflows/pages.yml` 自动部署 `website/`）
+- Cloudflare Pages：<https://liquid-widget.pages.dev>
+- 自定义域名：`https://liquidwidget.judekwong.com`（Cloudflare Pages，待补 DNS）
+
 ## 本地预览
 
 ```powershell
