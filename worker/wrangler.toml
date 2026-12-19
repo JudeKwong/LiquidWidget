@@ -1,0 +1,13 @@
+name = "liquid-widget-edge"
+main = "index.js"
+compatibility_date = "2026-12-19"
+workers_dev = true
+
+# 两个自定义域名都由 Worker 承接；Cloudflare 会自动创建 DNS 记录与证书。
+[[routes]]
+pattern = "liquidwidget.judekwong.com"
+custom_domain = true
+
+[[routes]]
+pattern = "liquid-widget.judekwong.com"
+custom_domain = true

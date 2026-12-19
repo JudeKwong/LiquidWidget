@@ -2,10 +2,32 @@
 
 静态站点，无构建步骤。`index.html` + `styles.css` + `app.js` + `glass/`（随包的 MIT 玻璃组件）。
 
-当前线上地址：
+## 线上地址
 
-- Cloudflare Pages：<https://liquid-widget.pages.dev>
-- 自定义域名：`https://liquidwidget.judekwong.com`（Cloudflare Pages，待补 DNS）
+| 地址 | 角色 |
+| --- | --- |
+| <https://liquidwidget.judekwong.com> | 正式域名（canonical、OG、sitemap 都用它） |
+| <https://liquid-widget.judekwong.com> | 301 到正式域名，保留路径与查询串 |
+| <https://liquid-widget.pages.dev> | Cloudflare Pages 预览地址（与正式域名同一份内容） |
+
+## 架构
+
+内容只有一份，放在 Cloudflare Pages 项目 `liquid-widget`；两个域名由 `worker/` 里的边缘 Worker 接管：
+正式域名反向代理 Pages，短横线域名 301。改内容只重新部署 Pages，域名侧不用动。
+
+```
+浏览器 → liquidwidget.judekwong.com  ─ Worker fetch ─→ liquid-widget.pages.dev
+浏览器 → liquid-widget.judekwong.com ─ Worker 301  ─→ https://liquidwidget.judekwong.com/<path>?<query>
+```
+
+没有用 Pages 原生自定义域名，是因为 Pages 自定义域名要求该域名下先存在指向 `liquid-widget.pages.dev`
+的 CNAME，而当前 wrangler OAuth 令牌只有 pages/workers 写权限、没有 DNS 写权限；Worker 自定义域名会
+自动创建 DNS 记录与证书。两条路线对外表现等价，随时可以切：
+
+1. Cloudflare 面板 → `judekwong.com` → DNS 添加 CNAME `liquidwidget` → `liquid-widget.pages.dev`（代理开启），
+   `liquid-widget` 同理；
+2. 删掉 `worker/wrangler.toml` 里的 `[[routes]]`，`cd worker && npx wrangler delete`；
+3. Pages → `liquid-widget` → Custom domains 添加这两个域名，301 交给 Redirect Rules。
 
 ## 本地预览
 
@@ -15,40 +37,36 @@ python -m http.server 8791 --bind 127.0.0.1 --directory website
 # 打开 http://127.0.0.1:8791/
 ```
 
-## 部署到 Cloudflare Pages
+## 部署
 
-### 方式一：命令行（推荐）
+改 HTML / CSS / JS 之后：
 
 ```powershell
-npx wrangler login
-npx wrangler pages project create liquid-widget --production-branch main
+npx wrangler login                                   # 首次
 npx wrangler pages deploy website --project-name liquid-widget --branch main
 ```
 
-首次部署后会得到一个 `*.pages.dev` 域名，再绑定自定义域名：
+只有改到 `worker/` 时才需要动边缘：
 
 ```powershell
-# 用 API Token 或控制台：Workers & Pages → liquid-widget → Custom domains
-# 添加 liquidwidget.judekwong.com（Cloudflare 会自动创建 CNAME）
+cd worker
+npx wrangler deploy      # 同时维护两个 Worker 自定义域名
 ```
 
-### 方式二：控制台直传
-
-Workers & Pages → Create → Pages → Upload assets，把 `website/` 里的文件（不是外层文件夹）整体拖进去，项目名 `liquid-widget`。
+控制台直传也仍然可用：Workers & Pages → `liquid-widget` → Upload assets，把 `website/` 里的文件
+（不是外层文件夹）整体拖进去。
 
 ## 域名与重定向
 
-- 正式域名：`liquidwidget.judekwong.com`
-- 短横线域名：`liquid-widget.judekwong.com` → 301 到正式域名
+- 正式域名：`liquidwidget.judekwong.com`（Worker 自定义域名 → 代理 Pages）
+- 短横线域名：`liquid-widget.judekwong.com`（Worker 自定义域名 → 301）
+- 301 带 `Cache-Control: public, max-age=86400`，浏览器侧记住一天；路径与查询串原样保留。
+- 页面里 `app.js` 还留了一层 JS 兜底：万一 Worker 失效而域名又指到了 Pages，以 `liquid-widget.`
+  开头的主机会跳到正式域名。
 
-301 建议用 Cloudflare 的 **Redirect Rules**（Zone `judekwong.com` → Rules → Redirect Rules）：
-
-```
-当 hostname 等于 liquid-widget.judekwong.com
-则 静态重定向 https://liquidwidget.judekwong.com${uri.path} 301
-```
-
-页面里也内置了 JS 兜底：以 `liquid-widget.` 开头的主机会立即替换为正式域名（无 301，仅防漏）。
+> `judekwong.com` 这个区域开着 Cloudflare 的托管 robots.txt，所以线上 `/robots.txt` 返回的是
+> Cloudflare 生成的内容（带 Content Signals），不是本目录这份。要让本目录的版本生效，在本区域
+> 面板里关掉该托管项即可。
 
 ## 文件说明
 
@@ -60,6 +78,7 @@ Workers & Pages → Create → Pages → Upload assets，把 `website/` 里的�
 | `glass/` | Qyin Liquid Glass 2.0.0（MIT，保留文件头） |
 | `_headers` | Cloudflare Pages 安全头与缓存策略 |
 | `robots.txt` / `sitemap.xml` | 搜索引擎 |
+| `../worker/` | 边缘入口：正式域名反代 Pages、短横线域名 301 |
 
 ## 玻璃说明
 
