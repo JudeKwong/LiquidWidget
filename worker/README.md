@@ -8,6 +8,7 @@
 | `liquidwidget.judekwong.com` | 反向代理 `https://liquid-widget.pages.dev`（保留方法、路径、查询串、响应头与状态码） |
 | `liquid-widget.judekwong.com` | `301` 到 `https://liquidwidget.judekwong.com/<path>?<query>`，`Cache-Control: max-age=86400` |
 | `liquid-widget-edge.<account>.workers.dev` | `301` 收敛到正式域名，避免内容出现第二个可索引地址 |
+| 任意 `http://` 请求 | `301` 到同主机名的 `https://`（该区域没开 Always Use HTTPS） |
 
 ## 为什么有这一层
 

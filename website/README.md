@@ -60,6 +60,7 @@ npx wrangler deploy      # 同时维护两个 Worker 自定义域名
 
 - 正式域名：`liquidwidget.judekwong.com`（Worker 自定义域名 → 代理 Pages）
 - 短横线域名：`liquid-widget.judekwong.com`（Worker 自定义域名 → 301）
+- `http://` 访问先 301 到 `https://`（区域未开启 Always Use HTTPS，由 Worker 兜住）
 - 301 带 `Cache-Control: public, max-age=86400`，浏览器侧记住一天；路径与查询串原样保留。
 - 页面里 `app.js` 还留了一层 JS 兜底：万一 Worker 失效而域名又指到了 Pages，以 `liquid-widget.`
   开头的主机会跳到正式域名。

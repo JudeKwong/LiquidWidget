@@ -4,6 +4,7 @@
  * 该 Worker 绑定两个自定义域名：
  *   - liquidwidget.judekwong.com    → 反向代理 Cloudflare Pages（内容唯一来源）
  *   - liquid-widget.judekwong.com   → 301 到正式域名，保留路径与查询串
+ *   - 任何 http:// 请求先 301 到 https://（区域未开启 Always Use HTTPS）
  *
  * 之所以用 Worker 承接域名：Pages 自定义域名要求先存在指向
  * liquid-widget.pages.dev 的 CNAME，而当前 API Token 无 DNS 写权限；
@@ -60,6 +61,17 @@ async function proxyToPages(request, url) {
   });
 }
 
+function forceHttps(url) {
+  const target = new URL(url.pathname + url.search, `https://${url.hostname}`);
+  return new Response(null, {
+    status: 301,
+    headers: {
+      Location: target.toString(),
+      "Cache-Control": "public, max-age=86400",
+    },
+  });
+}
+
 export default {
   async fetch(request) {
     const url = new URL(request.url);
@@ -73,6 +85,10 @@ export default {
     // 避免同一份内容出现多个可索引地址。
     if (host !== CANONICAL_HOST) {
       return Response.redirect(`${CANONICAL_ORIGIN}${url.pathname}${url.search}`, 301);
+    }
+
+    if (url.protocol === "http:") {
+      return forceHttps(url);
     }
 
     return proxyToPages(request, url);
