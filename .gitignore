@@ -4,6 +4,7 @@ build/
 _temp/
 releases/
 .vs/
+.wrangler/
 .playwright-cli/
 output/
 *.user
