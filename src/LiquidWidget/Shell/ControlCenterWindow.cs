@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -8,6 +9,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using LiquidWidget.Controls;
 using LiquidWidget.Core;
+using LiquidWidget.Services;
 using LiquidWidget.Widgets;
 
 namespace LiquidWidget.Shell;
@@ -31,6 +33,11 @@ public sealed class ControlCenterWindow : Window
     private readonly Dictionary<string, GlassSlider> _sliders = new();
     private readonly Dictionary<string, TextBlock> _sliderValues = new();
     private readonly List<(string Tint, GlassButton Button)> _tintButtons = new();
+    private readonly UpdateService _updateService = new();
+    private GlassButton? _updateButton;
+    private TextBlock? _updateStatus;
+    private string? _latestUrl;
+    private string? _latestTag;
     private bool _syncing;
 
     public ControlCenterWindow(AppSettings settings, SettingsStore store, WidgetManager manager)
@@ -362,6 +369,14 @@ public sealed class ControlCenterWindow : Window
         }
         page.Children.Add(tints);
 
+        page.Children.Add(BuildToggleRow("夜间收敛高光", "19:00–07:00 自动把反光收 0.12，白天恢复；不重置其他参数。", _settings.ThemeFollow, value =>
+        {
+            _settings.ThemeFollow = value;
+            _store.SaveSoon();
+            _manager.ApplyAppearance();
+            UpdateStatus();
+        }));
+
         var note = Ui.Label("色散只在模糊低于 0.25 时可见；模糊越高，边沿的彩色错位越少。", 10, Palette.Tertiary);
         note.TextWrapping = TextWrapping.Wrap;
         note.Margin = new Thickness(0, 14, 0, 0);
@@ -516,6 +531,13 @@ public sealed class ControlCenterWindow : Window
             UpdateStatus();
         }));
 
+        page.Children.Add(BuildToggleRow("全屏自动隐藏", "前台是全屏视频/游戏时自动收起卡片，退出全屏后恢复。", _settings.AutoHideFullscreen, value =>
+        {
+            _settings.AutoHideFullscreen = value;
+            _store.SaveSoon();
+            UpdateStatus(value ? "全屏时将自动收起卡片" : "已关闭全屏自动隐藏");
+        }));
+
         var cityTitle = Ui.Label("天气城市", 13, Palette.Primary, FontWeights.SemiBold);
         cityTitle.Margin = new Thickness(0, 18, 0, 2);
         page.Children.Add(cityTitle);
@@ -524,6 +546,7 @@ public sealed class ControlCenterWindow : Window
         cityHint.Margin = new Thickness(0, 0, 0, 8);
         page.Children.Add(cityHint);
         page.Children.Add(BuildCityRow());
+        page.Children.Add(BuildPomodoroSection());
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 18, 0, 0) };
         var reset = new GlassButton { Text = "复位卡片位置", Height = 34 };
@@ -548,6 +571,35 @@ public sealed class ControlCenterWindow : Window
         actions.Children.Add(reset);
         actions.Children.Add(folder);
         page.Children.Add(actions);
+
+        var updateRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        _updateButton = new GlassButton { Text = "检查更新", Height = 34 };
+        _updateButton.Click += async (_, _) => await HandleUpdateClickAsync();
+        var exportButton = new GlassButton
+        {
+            Text = "导出配置",
+            Height = 34,
+            Margin = new Thickness(10, 0, 0, 0),
+            Variant = GlassButtonVariant.Ghost,
+        };
+        exportButton.Click += (_, _) => ExportSettings();
+        var importButton = new GlassButton
+        {
+            Text = "导入配置",
+            Height = 34,
+            Margin = new Thickness(10, 0, 0, 0),
+            Variant = GlassButtonVariant.Ghost,
+        };
+        importButton.Click += (_, _) => ImportSettings();
+        updateRow.Children.Add(_updateButton);
+        updateRow.Children.Add(exportButton);
+        updateRow.Children.Add(importButton);
+        page.Children.Add(updateRow);
+
+        _updateStatus = Ui.Label("从 GitHub 检查正式版更新", 10, Palette.Tertiary);
+        _updateStatus.TextWrapping = TextWrapping.Wrap;
+        _updateStatus.Margin = new Thickness(0, 6, 0, 0);
+        page.Children.Add(_updateStatus);
 
         var exit = new GlassButton
         {
@@ -658,6 +710,168 @@ public sealed class ControlCenterWindow : Window
     {
         _chrome.Glass.Material = GlassLook.Create(_settings);
         UpdateStatus();
+    }
+
+    private StackPanel BuildPomodoroSection()
+    {
+        var panel = new StackPanel();
+        var title = Ui.Label("番茄钟时长", 13, Palette.Primary, FontWeights.SemiBold);
+        title.Margin = new Thickness(0, 18, 0, 2);
+        var hint = Ui.Label("专注与休息的分钟数，改动会通知已打开的番茄钟卡片。", 10, Palette.Tertiary);
+        hint.TextWrapping = TextWrapping.Wrap;
+        hint.Margin = new Thickness(0, 0, 0, 8);
+        panel.Children.Add(title);
+        panel.Children.Add(hint);
+
+        panel.Children.Add(BuildNumberSlider("专注", 5, 90, _settings.PomodoroFocus, value =>
+        {
+            _settings.PomodoroFocus = value;
+            _store.SaveSoon();
+            _manager.ApplyPomodoroSettings();
+        }));
+        panel.Children.Add(BuildNumberSlider("休息", 1, 30, _settings.PomodoroBreak, value =>
+        {
+            _settings.PomodoroBreak = value;
+            _store.SaveSoon();
+            _manager.ApplyPomodoroSettings();
+        }));
+
+        panel.Children.Add(BuildToggleRow("自动开始下一轮", "专注结束自动进入休息，休息结束自动开始专注。", _settings.PomodoroAutoStart, value =>
+        {
+            _settings.PomodoroAutoStart = value;
+            _store.SaveSoon();
+            _manager.ApplyPomodoroSettings();
+        }));
+        return panel;
+    }
+
+    private Grid BuildNumberSlider(string label, int min, int max, int value, Action<int> setter)
+    {
+        var panel = new Grid { Margin = new Thickness(0, 0, 0, 6) };
+        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(18) });
+        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(28) });
+
+        var name = Ui.Label(label, 11, Palette.Secondary);
+        var valueText = Ui.Label($"{value} 分钟", 11, Palette.Primary, FontWeights.Medium);
+        valueText.HorizontalAlignment = HorizontalAlignment.Right;
+
+        var top = new Grid();
+        top.Children.Add(name);
+        top.Children.Add(valueText);
+
+        var slider = new GlassSlider
+        {
+            Minimum = min,
+            Maximum = max,
+            Value = value,
+            SmallChange = 1,
+            LargeChange = 5,
+            Height = 28,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(slider, label + "时长");
+        slider.ValueChanged += (_, e) =>
+        {
+            int minutes = (int)Math.Round(e.NewValue);
+            valueText.Text = $"{minutes} 分钟";
+            if (_syncing) return;
+            setter(minutes);
+        };
+
+        Grid.SetRow(top, 0);
+        Grid.SetRow(slider, 1);
+        panel.Children.Add(top);
+        panel.Children.Add(slider);
+        return panel;
+    }
+
+    private async Task HandleUpdateClickAsync()
+    {
+        if (_latestUrl is not null)
+        {
+            OpenUrl(_latestUrl);
+            return;
+        }
+
+        if (_updateButton is null || _updateStatus is null) return;
+        _updateButton.IsEnabled = false;
+        _updateStatus.Text = "正在检查更新…";
+
+        var latest = await _updateService.GetLatestAsync();
+        _updateButton.IsEnabled = true;
+        if (latest is null)
+        {
+            _updateStatus.Text = "检查失败（网络或 GitHub 不可用），稍后再试。";
+            return;
+        }
+
+        var (tag, url) = latest.Value;
+        if (UpdateService.IsNewer(Program.VersionText, tag))
+        {
+            _latestTag = tag;
+            _latestUrl = url;
+            _updateStatus.Text = $"发现 {tag}（当前 {Program.VersionText}），点击「下载更新」打开 Release。";
+            _updateButton.Text = "下载更新";
+        }
+        else
+        {
+            _updateStatus.Text = $"已是最新版本（{Program.VersionText}）。";
+        }
+    }
+
+    private void ExportSettings()
+    {
+        var dialog = new Microsoft.Win32.SaveFileDialog
+        {
+            Title = "导出配置",
+            FileName = "LiquidWidget-settings.json",
+            Filter = "JSON|*.json",
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        try
+        {
+            _store.Flush();
+            System.IO.File.Copy(SettingsStore.FilePath, dialog.FileName, true);
+            UpdateStatus("配置已导出。");
+        }
+        catch
+        {
+            UpdateStatus("导出失败（目标文件不可写）。");
+        }
+    }
+
+    private void ImportSettings()
+    {
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "导入配置",
+            Filter = "JSON|*.json",
+        };
+        if (dialog.ShowDialog(this) != true) return;
+
+        try
+        {
+            var json = System.IO.File.ReadAllText(dialog.FileName);
+            var imported = System.Text.Json.JsonSerializer.Deserialize<AppSettings>(json);
+            if (imported is null) throw new InvalidOperationException();
+
+            _store.Flush();
+            System.IO.File.Copy(SettingsStore.FilePath, SettingsStore.FilePath + ".bak", true);
+            System.IO.File.Copy(dialog.FileName, SettingsStore.FilePath, true);
+
+            var exe = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exe)) Process.Start(exe);
+            App.RequestExit();
+        }
+        catch
+        {
+            UpdateStatus("导入失败：文件不是有效配置。");
+        }
+    }
+
+    private static void OpenUrl(string url)
+    {
+        try { Process.Start(new ProcessStartInfo(url) { UseShellExecute = true }); }
+        catch { }
     }
 
     private void UpdateStatus(string? message = null)

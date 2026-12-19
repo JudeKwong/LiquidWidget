@@ -27,6 +27,7 @@ public sealed class WeatherWidget : WidgetWindow
     private readonly ShadowText _temperature = new() { TextSize = 42, Weight = FontWeights.Light };
     private readonly TextBlock _condition = new();
     private readonly TextBlock _detail = new();
+    private readonly TextBlock _detail2 = new();
     private readonly TextBlock _highLow = new();
     private readonly UniformGrid _hours = new() { Columns = 4 };
     private readonly DispatcherTimer _refreshTimer;
@@ -40,6 +41,9 @@ public sealed class WeatherWidget : WidgetWindow
         _city.FontSize = 12.5;
         _city.FontWeight = FontWeights.SemiBold;
         _city.VerticalAlignment = VerticalAlignment.Center;
+        _city.Cursor = Cursors.Hand;
+        _city.ToolTip = "点击切换城市";
+        _city.MouseLeftButtonUp += (_, e) => { CycleCity(); e.Handled = true; };
 
         _status.FontSize = 10;
         _status.HorizontalAlignment = HorizontalAlignment.Right;
@@ -55,6 +59,8 @@ public sealed class WeatherWidget : WidgetWindow
         _condition.FontSize = 12.5;
         _detail.FontSize = 10.5;
         _detail.Margin = new Thickness(0, 3, 0, 0);
+        _detail2.FontSize = 10;
+        _detail2.Margin = new Thickness(0, 1, 0, 0);
         _highLow.FontSize = 10.5;
         _highLow.Margin = new Thickness(0, 2, 0, 0);
 
@@ -86,14 +92,17 @@ public sealed class WeatherWidget : WidgetWindow
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         Grid.SetRow(header, 0);
         Grid.SetRow(main, 1);
         Grid.SetRow(_detail, 2);
-        Grid.SetRow(_hours, 3);
+        Grid.SetRow(_detail2, 3);
+        Grid.SetRow(_hours, 4);
         root.Children.Add(header);
         root.Children.Add(main);
         root.Children.Add(_detail);
+        root.Children.Add(_detail2);
         root.Children.Add(_hours);
 
         SetContent(root);
@@ -126,6 +135,27 @@ public sealed class WeatherWidget : WidgetWindow
     /// <summary>城市变更后由管理器显式触发一次刷新。</summary>
     public void RefreshWeather() => _ = RefreshAsync(force: true);
 
+    /// <summary>点击城市名在已保存的城市之间循环。</summary>
+    private void CycleCity()
+    {
+        var cities = Settings.Cities;
+        if (cities.Length <= 1)
+        {
+            SetStatus("在控制中心添加更多城市");
+            return;
+        }
+
+        int index = Array.FindIndex(cities, c => string.Equals(c, Settings.City, StringComparison.OrdinalIgnoreCase));
+        string next = cities[(index + 1) % cities.Length];
+        Settings.City = next;
+        Settings.Latitude = null;
+        Settings.Longitude = null;
+        Settings.Weather = null;
+        Store.SaveSoon();
+        _city.Text = next;
+        _ = RefreshAsync(force: true);
+    }
+
     private void ApplyInk()
     {
         _city.Foreground = Palette.Primary;
@@ -134,6 +164,7 @@ public sealed class WeatherWidget : WidgetWindow
         _temperature.Shadow = Palette.Shadow;
         _condition.Foreground = Palette.Primary;
         _detail.Foreground = Palette.Tertiary;
+        _detail2.Foreground = Palette.Tertiary;
         _highLow.Foreground = Palette.Secondary;
         _icon.Stroke = Palette.Primary;
     }
@@ -167,6 +198,10 @@ public sealed class WeatherWidget : WidgetWindow
                 Wind = result.Wind,
                 Code = result.Code,
                 IsDay = result.IsDay,
+                Aqi = result.Aqi,
+                AqiLabel = result.AqiLabel,
+                PrecipProbability = result.PrecipProbability,
+                UvIndex = result.UvIndex,
                 UpdatedAt = DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture),
                 HourTemperatures = result.HourTemperatures,
                 HourCodes = result.HourCodes,
@@ -174,6 +209,13 @@ public sealed class WeatherWidget : WidgetWindow
             };
 
             Settings.City = result.Label;
+            var cities = new System.Collections.Generic.List<string>(Settings.Cities);
+            if (!cities.Exists(c => string.Equals(c, result.Label, StringComparison.OrdinalIgnoreCase)))
+            {
+                cities.Add(result.Label);
+                if (cities.Count > 8) cities.RemoveAt(0);
+                Settings.Cities = cities.ToArray();
+            }
             Settings.Latitude = result.Latitude;
             Settings.Longitude = result.Longitude;
             Settings.Weather = snapshot;
@@ -205,6 +247,7 @@ public sealed class WeatherWidget : WidgetWindow
             _temperature.Text = "—";
             _condition.Text = "等待天气数据";
             _detail.Text = "在控制中心填写城市";
+            _detail2.Text = "";
             _highLow.Text = "";
             _hours.Children.Clear();
             _icon.Kind = IconKind.CloudSun;
@@ -216,6 +259,11 @@ public sealed class WeatherWidget : WidgetWindow
         _condition.Text = WeatherCodes.Describe(snapshot.Code);
         _detail.Text = $"体感 {Ui.Temperature(snapshot.Apparent)} · 湿度 {snapshot.Humidity:0}% · 风 {snapshot.Wind:0} km/h";
         _detail.ToolTip = "数据来源 Open-Meteo，每 15 分钟刷新";
+        var second = new System.Collections.Generic.List<string>();
+        if (snapshot.Aqi > 0) second.Add($"AQI {snapshot.Aqi} {snapshot.AqiLabel}");
+        second.Add($"降水 {snapshot.PrecipProbability:0}%");
+        if (snapshot.UvIndex > 0) second.Add($"UV {snapshot.UvIndex:0.#}");
+        _detail2.Text = string.Join(" · ", second);
         _highLow.Text = "高 " + Ui.Temperature(snapshot.High) + " · 低 " + Ui.Temperature(snapshot.Low);
         _highLow.TextAlignment = TextAlignment.Left;
         _icon.Kind = WeatherCodes.Icon(snapshot.Code, snapshot.IsDay);

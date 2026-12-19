@@ -23,7 +23,11 @@ public sealed record WeatherResult(
     string Label,
     double[] HourTemperatures,
     int[] HourCodes,
-    string[] HourTimes);
+    string[] HourTimes,
+    int Aqi = 0,
+    string AqiLabel = "",
+    double PrecipProbability = 0,
+    double UvIndex = 0);
 
 /// <summary>
 /// Open-Meteo（免密钥）天气：城市名先地理编码，再取当前/今日/未来几小时的温度与天气码。
@@ -64,7 +68,7 @@ public sealed class WeatherService
                   + $"?latitude={lat.ToString("0.####", CultureInfo.InvariantCulture)}"
                   + $"&longitude={lon.ToString("0.####", CultureInfo.InvariantCulture)}"
                   + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m"
-                  + "&daily=weather_code,temperature_2m_max,temperature_2m_min"
+                  + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max"
                   + "&hourly=temperature_2m,weather_code"
                   + "&timezone=auto&forecast_days=2&wind_speed_unit=kmh";
 
@@ -83,12 +87,16 @@ public sealed class WeatherService
         int code = (int)GetDouble(current, "weather_code");
         bool isDay = GetDouble(current, "is_day") > 0.5;
 
-        double high = temperature, low = temperature;
+        double high = temperature, low = temperature, precip = 0, uv = 0;
         if (root.TryGetProperty("daily", out var daily))
         {
             high = FirstDouble(daily, "temperature_2m_max", high);
             low = FirstDouble(daily, "temperature_2m_min", low);
+            precip = FirstDouble(daily, "precipitation_probability_max", 0);
+            uv = FirstDouble(daily, "uv_index_max", 0);
         }
+
+        var (aqi, aqiLabel) = await FetchAqiAsync(lat, lon, token).ConfigureAwait(false);
 
         var hours = new List<double>();
         var hourCodes = new List<int>();
@@ -123,8 +131,42 @@ public sealed class WeatherService
         return new WeatherResult(
             temperature, apparent, high, low, humidity, wind, code, isDay,
             lat, lon, label,
-            hours.ToArray(), hourCodes.ToArray(), hourTimes.ToArray());
+            hours.ToArray(), hourCodes.ToArray(), hourTimes.ToArray(),
+            aqi, aqiLabel, precip, uv);
     }
+
+    private static async Task<(int Aqi, string Label)> FetchAqiAsync(double lat, double lon, CancellationToken token)
+    {
+        try
+        {
+            var url = "https://air-quality-api.open-meteo.com/v1/air-quality"
+                      + $"?latitude={lat.ToString("0.####", CultureInfo.InvariantCulture)}"
+                      + $"&longitude={lon.ToString("0.####", CultureInfo.InvariantCulture)}"
+                      + "&current=us_aqi&timezone=auto";
+            using var response = await Client.GetAsync(url, token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) return (0, "");
+            await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+            using var document = await JsonDocument.ParseAsync(stream, JsonOptions, token).ConfigureAwait(false);
+            if (!document.RootElement.TryGetProperty("current", out var current)) return (0, "");
+            int aqi = (int)Math.Round(GetDouble(current, "us_aqi"));
+            return (aqi, AqiLabelOf(aqi));
+        }
+        catch
+        {
+            return (0, "");
+        }
+    }
+
+    private static string AqiLabelOf(int aqi) => aqi switch
+    {
+        <= 0 => "",
+        <= 50 => "优",
+        <= 100 => "良",
+        <= 150 => "轻度",
+        <= 200 => "中度",
+        <= 300 => "重度",
+        _ => "严重",
+    };
 
     private static async Task<(double Lat, double Lon, string Label)?> GeocodeAsync(string city, CancellationToken token)
     {

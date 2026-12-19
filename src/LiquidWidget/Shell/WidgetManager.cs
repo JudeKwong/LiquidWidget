@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Windows;
+using System.Windows.Threading;
 using LiquidWidget.Core;
 using LiquidWidget.Widgets;
 
@@ -15,12 +16,18 @@ public sealed class WidgetManager
     private readonly AppSettings _settings;
     private readonly SettingsStore _store;
     private readonly Dictionary<WidgetId, WidgetWindow> _windows = new();
+    private readonly DispatcherTimer _autoHideTimer;
+    private readonly List<WidgetWindow> _autoHidden = new();
+    private bool _fullscreenHidden;
     private ControlCenterWindow? _center;
 
     public WidgetManager(AppSettings settings, SettingsStore store)
     {
         _settings = settings;
         _store = store;
+        _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+        _autoHideTimer.Tick += (_, _) => CheckFullscreen();
+        _autoHideTimer.Start();
     }
 
     public AppSettings Settings => _settings;
@@ -53,7 +60,11 @@ public sealed class WidgetManager
             WidgetId.Notes => new NotesWidget(_settings, _store),
             WidgetId.Calendar => new CalendarWidget(_settings, _store),
             WidgetId.Pomodoro => new PomodoroWidget(_settings, _store),
-            _ => new LauncherWidget(_settings, _store),
+            WidgetId.Launcher => new LauncherWidget(_settings, _store),
+            WidgetId.Media => new MediaWidget(_settings, _store),
+            WidgetId.Volume => new VolumeWidget(_settings, _store),
+            WidgetId.Todo => new TodoWidget(_settings, _store),
+            _ => new ClipboardWidget(_settings, _store),
         };
         window.DefaultPosition = DefaultPosition(id);
         window.SettingsRequested += (_, _) => ShowControlCenter();
@@ -105,13 +116,28 @@ public sealed class WidgetManager
 
     public void SetCity(string city)
     {
-        _settings.City = city.Trim();
+        city = city.Trim();
+        if (city.Length == 0) return;
+        _settings.City = city;
+        var cities = new List<string>(_settings.Cities);
+        if (!cities.Exists(c => string.Equals(c, city, StringComparison.OrdinalIgnoreCase)))
+        {
+            cities.Add(city);
+            if (cities.Count > 8) cities.RemoveAt(0);
+            _settings.Cities = cities.ToArray();
+        }
         _settings.Latitude = null;
         _settings.Longitude = null;
         _settings.Weather = null;
         _store.SaveSoon();
         if (_windows.TryGetValue(WidgetId.Weather, out var window) && window is WeatherWidget weather)
             weather.RefreshWeather();
+    }
+
+    public void ApplyPomodoroSettings()
+    {
+        if (_windows.TryGetValue(WidgetId.Pomodoro, out var window) && window is PomodoroWidget pomodoro)
+            pomodoro.ApplySettingsValues();
     }
 
     public void ResetWidgetPositions()
@@ -166,6 +192,7 @@ public sealed class WidgetManager
 
     public void Shutdown()
     {
+        _autoHideTimer.Stop();
         foreach (var window in _windows.Values)
         {
             window.Shutdown();
@@ -174,6 +201,43 @@ public sealed class WidgetManager
         _windows.Clear();
         _center?.Close();
         _center = null;
+    }
+
+    /// <summary>前台是全屏应用/游戏时把卡片临时收起，退出全屏后恢复。</summary>
+    private void CheckFullscreen()
+    {
+        if (!_settings.AutoHideFullscreen)
+        {
+            RestoreAutoHidden();
+            return;
+        }
+
+        bool fullscreen = Native.IsFullscreenForeground(Environment.ProcessId);
+        if (fullscreen && !_fullscreenHidden)
+        {
+            _autoHidden.Clear();
+            foreach (var window in _windows.Values)
+            {
+                if (!window.IsVisible) continue;
+                _autoHidden.Add(window);
+                window.Hide();
+            }
+            _fullscreenHidden = _autoHidden.Count > 0;
+            return;
+        }
+
+        if (!fullscreen && _fullscreenHidden) RestoreAutoHidden();
+    }
+
+    private void RestoreAutoHidden()
+    {
+        if (!_fullscreenHidden) return;
+        foreach (var window in _autoHidden)
+        {
+            if (_settings.State(window.Id).Enabled) window.Show();
+        }
+        _autoHidden.Clear();
+        _fullscreenHidden = false;
     }
 
     /// <summary>全局快捷键：临时收起/恢复卡片，不改动各自的启用状态。</summary>

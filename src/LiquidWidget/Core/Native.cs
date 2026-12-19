@@ -72,6 +72,74 @@ public static class Native
         }
     }
 
+    /// <summary>当前前台窗口是否铺满整个显示器（用于全屏自动隐藏）。</summary>
+    public static bool IsFullscreenForeground(int ownProcessId)
+    {
+        try
+        {
+            var foreground = GetForegroundWindow();
+            if (foreground == IntPtr.Zero) return false;
+            GetWindowThreadProcessId(foreground, out int pid);
+            if (pid == ownProcessId) return false;
+
+            var className = new System.Text.StringBuilder(64);
+            GetClassName(foreground, className, className.Capacity);
+            var name = className.ToString();
+            if (name is "Progman" or "WorkerW" or "Shell_TrayWnd") return false;
+
+            if (!GetWindowRect(foreground, out var rect)) return false;
+            var monitor = MonitorFromWindow(foreground, 2); // MONITOR_DEFAULTTONEAREST
+            var info = new MonitorInfo { cbSize = System.Runtime.InteropServices.Marshal.SizeOf<MonitorInfo>() };
+            if (!GetMonitorInfo(monitor, ref info)) return false;
+
+            var bounds = info.rcMonitor;
+            return Math.Abs(rect.Left - bounds.Left) <= 2 &&
+                   Math.Abs(rect.Top - bounds.Top) <= 2 &&
+                   Math.Abs(rect.Right - bounds.Right) <= 2 &&
+                   Math.Abs(rect.Bottom - bounds.Bottom) <= 2;
+        }
+        catch
+        {
+            return false;
+        }
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct Rect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int cbSize;
+        public Rect rcMonitor;
+        public Rect rcWork;
+        public uint dwFlags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    [DllImport("user32.dll")]
+    private static extern bool GetWindowRect(IntPtr hWnd, out Rect rect);
+
+    [DllImport("user32.dll")]
+    private static extern uint GetWindowThreadProcessId(IntPtr hWnd, out int processId);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern int GetClassName(IntPtr hWnd, System.Text.StringBuilder className, int maxCount);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hWnd, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
     [DllImport("user32.dll", EntryPoint = "GetWindowLongPtrW", SetLastError = true)]
     private static extern IntPtr GetWindowLongPtr(IntPtr hWnd, int nIndex);
 

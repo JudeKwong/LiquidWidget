@@ -13,6 +13,10 @@ public enum WidgetId
     Calendar,
     Pomodoro,
     Launcher,
+    Media,
+    Volume,
+    Todo,
+    Clipboard,
 }
 
 public sealed class WidgetState
@@ -35,6 +39,10 @@ public sealed class WeatherSnapshot
     public double Wind { get; set; }
     public int Code { get; set; }
     public bool IsDay { get; set; } = true;
+    public int Aqi { get; set; }
+    public string AqiLabel { get; set; } = "";
+    public double PrecipProbability { get; set; }
+    public double UvIndex { get; set; }
     public string UpdatedAt { get; set; } = "";
     public double[] HourTemperatures { get; set; } = Array.Empty<double>();
     public int[] HourCodes { get; set; } = Array.Empty<int>();
@@ -74,6 +82,7 @@ public sealed class AppSettings
 
     // 天气
     public string City { get; set; } = "";
+    public string[] Cities { get; set; } = Array.Empty<string>();
     public double? Latitude { get; set; }
     public double? Longitude { get; set; }
     public WeatherSnapshot? Weather { get; set; }
@@ -84,8 +93,18 @@ public sealed class AppSettings
     // 快捷启动（绝对路径，个人数据，只在本地设置里）
     public string[] LauncherItems { get; set; } = Array.Empty<string>();
 
+    // 待办
+    public List<TodoItem> Todos { get; set; } = new();
+
     // 全局快捷键：Ctrl+Alt+L 显示/隐藏全部卡片
     public bool HotkeyEnabled { get; set; } = true;
+    public bool AutoHideFullscreen { get; set; } = true;
+    public bool ThemeFollow { get; set; }
+
+    // 番茄钟
+    public int PomodoroFocus { get; set; } = 25;
+    public int PomodoroBreak { get; set; } = 5;
+    public bool PomodoroAutoStart { get; set; } = true;
 
     public WidgetState State(WidgetId id)
     {
@@ -107,6 +126,10 @@ public sealed class AppSettings
         WidgetId.Calendar => "calendar",
         WidgetId.Pomodoro => "pomodoro",
         WidgetId.Launcher => "launcher",
+        WidgetId.Media => "media",
+        WidgetId.Volume => "volume",
+        WidgetId.Todo => "todo",
+        WidgetId.Clipboard => "clipboard",
         _ => "clock",
     };
 
@@ -135,6 +158,19 @@ public sealed class AppSettings
         Notes ??= "";
         LauncherItems ??= Array.Empty<string>();
         if (LauncherItems.Length > 6) LauncherItems = LauncherItems[..6];
+        Cities ??= Array.Empty<string>();
+        if (Cities.Length == 0 && !string.IsNullOrWhiteSpace(City)) Cities = new[] { City };
+        if (Cities.Length > 8) Cities = Cities[..8];
         City ??= "";
+        Todos ??= new List<TodoItem>();
+        if (Todos.Count > 200) Todos.RemoveRange(200, Todos.Count - 200);
+        PomodoroFocus = Math.Clamp(PomodoroFocus, 5, 90);
+        PomodoroBreak = Math.Clamp(PomodoroBreak, 1, 30);
     }
+}
+
+public sealed class TodoItem
+{
+    public string Text { get; set; } = "";
+    public bool Done { get; set; }
 }

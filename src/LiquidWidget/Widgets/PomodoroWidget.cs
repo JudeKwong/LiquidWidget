@@ -11,9 +11,6 @@ namespace LiquidWidget.Widgets;
 /// <summary>番茄钟：25 分钟专注 / 5 分钟休息，圆环倒计时，结束时托盘提示 + 提示音。</summary>
 public sealed class PomodoroWidget : WidgetWindow
 {
-    private const int FocusMinutes = 25;
-    private const int BreakMinutes = 5;
-
     private readonly RingProgress _ring = new() { Width = 112, Height = 112, Thickness = 7 };
     private readonly ShadowText _time = new() { TextSize = 26, Weight = FontWeights.SemiBold };
     private readonly TextBlock _phaseChip = new();
@@ -31,7 +28,7 @@ public sealed class PomodoroWidget : WidgetWindow
         : base(WidgetId.Pomodoro, settings, store, 340, 208)
     {
         Glass.IdleIntervalMs = 250;
-        _remaining = FocusMinutes * 60.0;
+        _remaining = TotalSeconds;
 
         _phaseChip.FontSize = 10;
         _phaseChip.HorizontalAlignment = HorizontalAlignment.Right;
@@ -143,7 +140,7 @@ public sealed class PomodoroWidget : WidgetWindow
         UpdateDisplay();
     }
 
-    private double TotalSeconds => (_isBreak ? BreakMinutes : FocusMinutes) * 60.0;
+    private double TotalSeconds => (_isBreak ? Settings.PomodoroBreak : Settings.PomodoroFocus) * 60.0;
 
     private void OnTick()
     {
@@ -174,6 +171,11 @@ public sealed class PomodoroWidget : WidgetWindow
         }
 
         _remaining = TotalSeconds;
+        if (Settings.PomodoroAutoStart)
+        {
+            _endAt = DateTime.UtcNow.AddSeconds(_remaining);
+            _running = true;
+        }
         UpdateDisplay();
     }
 
@@ -199,8 +201,15 @@ public sealed class PomodoroWidget : WidgetWindow
             _status.Text = _isBreak ? "准备休息" : "准备开始";
 
         _hint.Text = _isBreak
-            ? (_completedFocusSessions > 0 ? $"已完成 {_completedFocusSessions} 个番茄" : $"{BreakMinutes} 分钟休息")
-            : $"{FocusMinutes} 分钟专注 · 空格开始/暂停";
+            ? (_completedFocusSessions > 0 ? $"已完成 {_completedFocusSessions} 个番茄" : $"{Settings.PomodoroBreak} 分钟休息")
+            : $"{Settings.PomodoroFocus} 分钟专注 · 空格开始/暂停";
+    }
+
+    /// <summary>控制中心改了时长/自动开始后调用：没在计时时直接套用新时长。</summary>
+    public void ApplySettingsValues()
+    {
+        if (!_running) _remaining = TotalSeconds;
+        UpdateDisplay();
     }
 
     protected override void OnKeyDown(System.Windows.Input.KeyEventArgs e)

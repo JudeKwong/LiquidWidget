@@ -77,6 +77,24 @@ public sealed class LauncherWidget : WidgetWindow
         System.Windows.Automation.AutomationProperties.SetName(tile,
             path is null ? "添加程序" : Path.GetFileNameWithoutExtension(path));
 
+        tile.AllowDrop = true;
+        tile.DragOver += (_, e) =>
+        {
+            if (e.Data.GetDataPresent(DataFormats.FileDrop)) e.Effects = DragDropEffects.Copy;
+        };
+        tile.Drop += (_, e) =>
+        {
+            if (e.Data.GetData(DataFormats.FileDrop) is not string[] paths || paths.Length == 0) return;
+            foreach (var dropped in paths)
+            {
+                if (_items.Count >= MaxItems) break;
+                if (_items.Contains(dropped, StringComparer.OrdinalIgnoreCase)) continue;
+                _items.Add(dropped);
+            }
+            Save();
+            BuildTiles();
+        };
+
         tile.Click += (_, _) =>
         {
             if (path is null) AddItem();
@@ -102,7 +120,7 @@ public sealed class LauncherWidget : WidgetWindow
         var dialog = new Microsoft.Win32.OpenFileDialog
         {
             Title = "添加快捷启动",
-            Filter = "程序或快捷方式|*.exe;*.lnk;*.bat;*.cmd|所有文件|*.*",
+            Filter = "程序或快捷方式|*.exe;*.lnk;*.bat;*.cmd;*.url|所有文件|*.*",
             CheckFileExists = true,
         };
         if (dialog.ShowDialog(this) != true) return;
