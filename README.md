@@ -6,6 +6,8 @@
 
 > 版本 **1.0.2** · Windows 10 2004+（19041+）· WPF / .NET 8
 
+官网：<https://liquidwidget.judekwong.com>（备用：<https://liquid-widget.pages.dev>）
+
 ## 功能
 
 | 小组件 | 内容 |
@@ -134,6 +136,7 @@ LiquidWidget/                 工程目录（代码标识沿用 LiquidWidget）
       Core/                 弹簧、墨色、设置、材质配方
       Diagnostics/          --diagnose 自检
   installer/                WiX 安装包定义与构建脚本（x64 MSI）
+  website/                  官网（静态站，Cloudflare Pages；玻璃特效来自 Qyin 组件）
   docs/VERIFICATION.md      实测环境与验收记录
   CHANGELOG.md              版本记录
   releases/<版本>/           本地最小产物（便携版文件夹）

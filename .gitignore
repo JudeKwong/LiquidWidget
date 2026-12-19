@@ -4,6 +4,8 @@ build/
 _temp/
 releases/
 .vs/
+.playwright-cli/
+output/
 *.user
 *.suo
 *.log

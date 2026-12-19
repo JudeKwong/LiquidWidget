@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Liquid Widget · 把桌面做成一块液态玻璃</title>
+  <meta name="description" content="Liquid Widget 是 Windows 桌面小组件：十一张常驻桌面的液态玻璃卡片，真实抓屏折射、自适应墨色、弹簧手感。开源、免费、可离线运行。">
+  <link rel="canonical" href="https://liquidwidget.judekwong.com/">
+  <meta name="theme-color" content="#070b12">
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Liquid Widget · 把桌面做成一块液态玻璃">
+  <meta property="og:description" content="十一张 Windows 桌面玻璃卡片：时钟、系统监控、天气、便签、日历、番茄钟、快捷启动、媒体、音量、待办、剪贴板。">
+  <meta property="og:url" content="https://liquidwidget.judekwong.com/">
+  <meta property="og:image" content="https://liquidwidget.judekwong.com/assets/icon-256.png">
+  <link rel="icon" href="assets/favicon.ico" sizes="any">
+  <link rel="apple-touch-icon" href="assets/icon-256.png">
+  <link rel="stylesheet" href="glass/glass.css">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<a class="skip-link" href="#main">跳到主要内容</a>
+
+<canvas id="bg" aria-hidden="true"></canvas>
+
+<svg class="icon-sprite" aria-hidden="true" focusable="false">
+  <symbol id="i-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><path d="M12 7.4v4.9l3.4 2"/></symbol>
+  <symbol id="i-gauge" viewBox="0 0 24 24"><path d="M4.4 17.2a8.2 8.2 0 0 1 15.2 0"/><path d="M12 16.6l4.4-6.2"/><circle cx="12" cy="17.2" r="1.2" class="fill"/></symbol>
+  <symbol id="i-cloud" viewBox="0 0 24 24"><circle cx="16.6" cy="6.6" r="2.9" class="fill"/><path d="M6.6 20a3.6 3.6 0 0 1 0-7.2 5 5 0 0 1 9.6-.9 3.5 3.5 0 0 1 .4 8.1z" class="fill"/></symbol>
+  <symbol id="i-note" viewBox="0 0 24 24"><rect x="5" y="3.6" width="14" height="16.8" rx="2.4"/><path d="M8.4 9h7.2M8.4 13h7.2M8.4 17h4.2"/></symbol>
+  <symbol id="i-calendar" viewBox="0 0 24 24"><rect x="5" y="4" width="14" height="16" rx="2"/><path d="M5 9h14M8 2.6v2.8M16 2.6v2.8"/><circle cx="9" cy="13" r="1" class="fill"/><circle cx="12" cy="13" r="1" class="fill"/><circle cx="15" cy="13" r="1" class="fill"/><circle cx="9" cy="16.6" r="1" class="fill"/><circle cx="12" cy="16.6" r="1" class="fill"/></symbol>
+  <symbol id="i-timer" viewBox="0 0 24 24"><circle cx="12" cy="13" r="7"/><path d="M12 13V9.6M10 3.2h4M12 3.2V6"/><circle cx="12" cy="13" r="1.1" class="fill"/></symbol>
+  <symbol id="i-launch" viewBox="0 0 24 24"><rect x="4.6" y="4.6" width="6.8" height="6.8" rx="1.2"/><rect x="12.6" y="4.6" width="6.8" height="6.8" rx="1.2"/><rect x="4.6" y="12.6" width="6.8" height="6.8" rx="1.2"/><rect x="12.6" y="12.6" width="6.8" height="6.8" rx="1.2"/></symbol>
+  <symbol id="i-music" viewBox="0 0 24 24"><path d="M9 17.4V6.2l9.4-1.8v11.2"/><circle cx="7.2" cy="17.6" r="2.1" class="fill"/><circle cx="16.6" cy="15.8" r="2.1" class="fill"/></symbol>
+  <symbol id="i-volume" viewBox="0 0 24 24"><path d="M4 9.4h3.8L12.4 5.6v12.8L7.8 14.6H4z" class="fill"/><path d="M15.4 9.4a4 4 0 0 1 0 5.2M17.8 7.2a7 7 0 0 1 0 9.6"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="M5.6 12.4l4.4 4.4 8.4-9.2"/></symbol>
+  <symbol id="i-clipboard" viewBox="0 0 24 24"><path d="M7 5.4h2.2A2.8 2.8 0 0 1 12 4.4a2.8 2.8 0 0 1 2.8 1h2.2a2 2 0 0 1 2 2v11.2a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V7.4a2 2 0 0 1 2-2z"/><path d="M8.4 10h7.2M8.4 13.4h7.2M8.4 16.8h4.8"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.2l7 2.8v5.4c0 4.4-2.9 7.5-7 9.4-4.1-1.9-7-5-7-9.4V6z"/><path d="M8.8 12l2.2 2.2 4.2-4.6"/></symbol>
+  <symbol id="i-feather" viewBox="0 0 24 24"><path d="M20 4.4c-6.6.4-10.8 3.6-12.6 9.4L4 20l6.2-3.4c5.8-1.8 9-6 9.8-12.2z"/><path d="M6.8 17.2L15 9"/></symbol>
+  <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3.6l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5M3 17.4l9 5 9-5" opacity=".55"/></symbol>
+</svg>
+
+<header class="nav-shell">
+  <nav class="nav" aria-label="主导航">
+    <a class="brand" href="#top" aria-label="Liquid Widget 首页">
+      <img src="assets/icon-64.png" width="34" height="34" alt="">
+      <span>Liquid Widget</span>
+    </a>
+    <div class="nav-links">
+      <a href="#features">功能</a>
+      <a href="#glass">液态玻璃</a>
+      <a href="#download">下载</a>
+    </div>
+    <div class="nav-actions">
+      <a class="qg-btn nav-ghost" href="https://github.com/JudeKwong/LiquidWidget" target="_blank" rel="noopener">GitHub</a>
+      <a class="qg-btn nav-primary" href="#download">下载</a>
+    </div>
+  </nav>
+</header>
+
+<main id="main">
+  <section class="hero" id="top">
+    <div class="hero-copy">
+      <p class="eyebrow"><span class="pulse-dot" aria-hidden="true"></span>Windows 桌面小组件 · v<span data-version>1.0.2</span></p>
+      <h1>把桌面，做成<br><em>一块液态玻璃</em></h1>
+      <p class="lede">十一张常驻桌面的玻璃卡片。窗口最底层抓取它背后的真实桌面，做折射、色散与边沿高光——拖动卡片时，壁纸和后面的窗口会真的在玻璃边沿弯折。</p>
+      <div class="cta-row">
+        <a class="qg-btn cta-primary" href="#download">
+          <svg class="btn-icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+          下载 Windows 版
+        </a>
+        <a class="qg-btn cta-ghost" href="https://github.com/JudeKwong/LiquidWidget" target="_blank" rel="noopener">在 GitHub 查看</a>
+      </div>
+      <ul class="hero-meta">
+        <li>Windows 10 2004+</li>
+        <li>11 种卡片</li>
+        <li>MIT 开源</li>
+        <li>无需 .NET</li>
+      </ul>
+    </div>
+
+    <div class="hero-stage" aria-hidden="true">
+      <div class="stage-glow"></div>
+      <article class="mock mock-clock">
+        <div class="mock-top"><span>时钟</span><span class="mock-dot"></span></div>
+        <div class="mock-time" id="mockClock">20:32</div>
+        <div class="mock-sub" id="mockDate">星期六 · 12月19日</div>
+        <div class="mock-bar"><i style="width:85%"></i></div>
+      </article>
+      <article class="mock mock-sys">
+        <div class="mock-top"><span>系统状态</span><span>已运行 22:07</span></div>
+        <div class="metric"><div><span>处理器</span><b id="cpuVal">24%</b></div><div class="track"><i id="cpuBar" style="width:24%"></i></div></div>
+        <div class="metric"><div><span>内存</span><b id="memVal">61%</b></div><div class="track"><i id="memBar" style="width:61%"></i></div></div>
+        <div class="metric"><div><span>网络</span><b>↓ 1.2 MB/s</b></div><div class="track"><i style="width:72%"></i></div></div>
+      </article>
+      <article class="mock mock-weather">
+        <div class="mock-top"><span>北京</span><span>17:29 更新</span></div>
+        <div class="weather-row"><div class="weather-icon">☀</div><div><div class="weather-temp">-2°</div><div class="weather-cond">晴 · 高 0° 低 -7°</div></div></div>
+        <div class="weather-tags"><span>AQI 32 优</span><span>降水 10%</span><span>UV 2</span></div>
+      </article>
+    </div>
+  </section>
+
+  <section class="section" id="features">
+    <div class="section-head">
+      <p class="kicker">FEATURES</p>
+      <h2>十一张卡片，各管一件事</h2>
+      <p class="section-lede">默认打开五张，其余的按需要从控制中心加进来；位置、大小与开关都会记住。</p>
+    </div>
+    <div class="feature-grid">
+      <article class="feature"><svg class="fi"><use href="#i-clock"></use></svg><h3>时钟</h3><p>大号时间、日期星期、今日进度。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-gauge"></use></svg><h3>系统监控</h3><p>CPU、内存、磁盘、网络曲线与开机时长。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-cloud"></use></svg><h3>天气</h3><p>温度、体感、AQI、降水、UV 与四小时预报。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-note"></use></svg><h3>便签</h3><p>随手写，自动保存到本地。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-calendar"></use></svg><h3>日历</h3><p>月历网格、今天高亮、翻月。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-timer"></use></svg><h3>番茄钟</h3><p>圆环倒计时，自定义时长，结束提示。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-launch"></use></svg><h3>快捷启动</h3><p>3×2 个程序格子，支持拖拽添加。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-music"></use></svg><h3>媒体</h3><p>读取系统媒体会话：封面、进度、播放控制。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-volume"></use></svg><h3>音量</h3><p>系统主音量与静音，外部改动自动同步。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-check"></use></svg><h3>待办</h3><p>添加、勾选、删除，完成计数。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-clipboard"></use></svg><h3>剪贴板</h3><p>最近复制的文字，点击回写，仅内存保存。</p></article>
+    </div>
+  </section>
+
+  <section class="section glass-section" id="glass">
+    <div class="glass-copy">
+      <p class="kicker">LIQUID GLASS</p>
+      <h2>不是半透明，<br>是真正的折射</h2>
+      <p class="section-lede">窗口最底层是一层抓屏材质：它读取窗口背后的桌面，逐像素弯折光线，再叠加色散与边沿高光。内层按钮、开关、滑杆则用同一套玻璃膜画法，保证整屏质感一致。</p>
+      <ul class="glass-points">
+        <li><span>01</span><div><b>真实桌面采样</b><p>抓屏 + 排除自身捕获，拖动时玻璃里的画面跟着移动。</p></div></li>
+        <li><span>02</span><div><b>自适应墨色</b><p>按背后亮度在白色与深色文字间平滑切换，亮壁纸上也读得清。</p></div></li>
+        <li><span>03</span><div><b>弹簧手感</b><p>按压、拖动、回弹都是欠阻尼弹簧；减少动态效果时自动收敛。</p></div></li>
+      </ul>
+    </div>
+
+    <div class="glass-demo">
+      <div class="demo-bar">
+        <div class="demo-tabs" id="styleTabs" role="tablist" aria-label="玻璃搭配">
+          <button role="tab" aria-selected="true" type="button">自然融合</button>
+          <button role="tab" aria-selected="false" type="button">低调微光</button>
+          <button role="tab" aria-selected="false" type="button">晶莹通透</button>
+        </div>
+        <a class="qg-btn demo-ghost" href="https://github.com/JudeKwong/LiquidWidget" target="_blank" rel="noopener">源码</a>
+      </div>
+
+      <div class="demo-stage">
+        <div class="demo-hint" id="demoHint">自然融合 · 柔和反光，常驻显现</div>
+        <button class="qg-btn demo-play" id="demoPlay" type="button" aria-label="试一下玻璃按压手感">
+          <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M9 6.2 18.4 12 9 17.8z" class="fill"/></svg>
+        </button>
+        <div class="demo-caption">按一下，感受弹簧回弹</div>
+      </div>
+
+      <div class="demo-controls">
+        <label class="demo-range">
+          <span>模糊</span>
+          <input id="frost" type="range" min="0" max="100" value="50" aria-label="玻璃模糊程度">
+          <output id="frostOut">50%</output>
+        </label>
+        <label class="demo-switch">
+          <span>按住才显现</span>
+          <input id="pressOnly" type="checkbox" aria-label="按住才显现">
+        </label>
+      </div>
+      <p class="demo-note">互动演示使用与桌面版相同的玻璃参数与弹簧；镜片下的背景是本页的实时绘制，不是视频。</p>
+    </div>
+  </section>
+
+  <section class="section download" id="download">
+    <div class="dl-panel">
+      <div class="dl-copy">
+        <p class="kicker">DOWNLOAD</p>
+        <h2>下载 Liquid Widget</h2>
+        <p class="section-lede">Windows 10 2004 或更高，64 位。便携版与安装包都自带运行时，不需要另外装 .NET。</p>
+        <div class="dl-actions">
+          <a class="qg-btn dl-primary" id="dlMsi" href="https://github.com/JudeKwong/LiquidWidget/releases/latest">
+            <svg class="btn-icon" aria-hidden="true"><use href="#i-shield"></use></svg>
+            安装包（推荐）
+          </a>
+          <a class="qg-btn dl-ghost" id="dlX64" href="https://github.com/JudeKwong/LiquidWidget/releases/latest">x64 便携版</a>
+          <a class="qg-btn dl-ghost" id="dlArm" href="https://github.com/JudeKwong/LiquidWidget/releases/latest">arm64 便携版</a>
+        </div>
+        <p class="dl-meta">最新版本 <b data-version>1.0.2</b> · 当前用户安装、无需管理员权限 · 未签名，SmartScreen 可能提示</p>
+      </div>
+      <div class="dl-side">
+        <div class="dl-stat"><b>11</b><span>种小组件</span></div>
+        <div class="dl-stat"><b>3</b><span>套玻璃搭配</span></div>
+        <div class="dl-stat"><b>MIT</b><span>开源许可</span></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer class="footer">
+  <div class="footer-inner">
+    <div class="footer-brand">
+      <img src="assets/icon-64.png" width="28" height="28" alt="">
+      <span>Liquid Widget</span>
+    </div>
+    <nav class="footer-links" aria-label="页脚">
+      <a href="https://github.com/JudeKwong/LiquidWidget" target="_blank" rel="noopener">GitHub</a>
+      <a href="https://github.com/JudeKwong/LiquidWidget/releases" target="_blank" rel="noopener">发布记录</a>
+      <a href="https://github.com/JudeKwong/LiquidWidget/blob/main/LICENSE" target="_blank" rel="noopener">MIT 许可</a>
+      <a href="https://github.com/JudeKwong/LiquidWidget/blob/main/THIRD-PARTY-NOTICES.md" target="_blank" rel="noopener">第三方声明</a>
+    </nav>
+    <p class="footer-note">液态玻璃材质来自 LiquidGlass（MIT）；天气数据由 Open-Meteo 提供。本页与 Apple 无关。</p>
+  </div>
+</footer>
+
+<script src="glass/core.js"></script>
+<script src="glass/optics.js"></script>
+<script src="glass/button.js"></script>
+<script src="glass/tabs.js"></script>
+<script src="glass/track.js"></script>
+<script src="glass/slider.js"></script>
+<script src="glass/switch.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
