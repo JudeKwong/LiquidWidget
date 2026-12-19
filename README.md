@@ -26,8 +26,8 @@
 
 下载：<https://github.com/JudeKwong/LiquidWidget/releases/latest>
 
-- 安装版：`Liquid Widget-1.0.0-windows-x64-installer.msi`
-- 便携版：`Liquid Widget-1.0.0-windows-x64-portable.exe` / `Liquid Widget-1.0.0-windows-arm64-portable.exe`
+- 安装版：`LiquidWidget-1.0.0-windows-x64-installer.msi`
+- 便携版：`LiquidWidget-1.0.0-windows-x64-portable.exe` / `LiquidWidget-1.0.0-windows-arm64-portable.exe`
 
 首次启动会打开控制中心，四张卡片默认排在主屏右侧。关闭控制中心不会退出程序，
 从托盘图标（或再启动一次 exe）可以重新打开。

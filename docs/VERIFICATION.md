@@ -91,9 +91,9 @@ Debug 与 Release、修改前后各跑一次，哈希一致（只改了宿主侧
 
 | 资产 | 验证 |
 | --- | --- |
-| `Liquid Widget-1.0.0-windows-x64-portable.exe` | `--selftest` 通过，哈希一致 |
-| `Liquid Widget-1.0.0-windows-arm64-portable.exe` | PE Machine = 0xAA64（ARM64），本机无法运行验证 |
-| `Liquid Widget-1.0.0-windows-x64-installer.msi` | 静默安装 → 开始菜单快捷方式 → `--selftest` → 静默卸载，目录与快捷方式均清理干净 |
+| `LiquidWidget-1.0.0-windows-x64-portable.exe` | `--selftest` 通过，哈希一致 |
+| `LiquidWidget-1.0.0-windows-arm64-portable.exe` | PE Machine = 0xAA64（ARM64），本机无法运行验证 |
+| `LiquidWidget-1.0.0-windows-x64-installer.msi` | 静默安装 → 开始菜单快捷方式 → `--selftest` → 静默卸载，目录与快捷方式均清理干净 |
 | `SHA256SUMS.txt` | 三个资产的 SHA-256 |
 
 安装包为当前用户范围（`%LocalAppData%\Programs\Liquid Widget`），不需要管理员权限，卸载后不留文件与快捷方式。

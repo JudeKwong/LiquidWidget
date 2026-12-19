@@ -10,7 +10,7 @@ $ErrorActionPreference = 'Stop'
 $root = Split-Path -Parent $PSScriptRoot
 $exe = Join-Path $root 'build\publish-x64\LiquidWidget.exe'
 $icon = Join-Path $root 'src\LiquidWidget\Assets\app.ico'
-$output = Join-Path $root "build\Liquid Widget-$Version-windows-x64-installer.msi"
+$output = Join-Path $root "build\LiquidWidget-$Version-windows-x64-installer.msi"
 
 if (-not (Test-Path $exe)) { throw "Missing publish output: $exe" }
 if (-not (Test-Path $icon)) { throw "Missing icon: $icon" }
