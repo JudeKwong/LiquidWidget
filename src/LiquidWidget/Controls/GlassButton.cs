@@ -58,7 +58,6 @@ public class GlassButton : Button, IFrameTicker
         SnapsToDevicePixels = true;
         RenderTransform = _scale;
         RenderTransformOrigin = new Point(0.5, 0.5);
-        MinHeight = 32;
         UseLayoutRounding = true;
     }
 
@@ -101,7 +100,7 @@ public class GlassButton : Button, IFrameTicker
 
     protected override Size MeasureOverride(Size availableSize)
     {
-        const double height = 34;
+        double height = double.IsNaN(Height) ? 34 : Height;
         double width = Pad * 2;
         var ink = Ink.PaletteOf(this);
         if (!string.IsNullOrEmpty(Text))

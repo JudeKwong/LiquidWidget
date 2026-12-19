@@ -10,6 +10,9 @@ public enum WidgetId
     System,
     Weather,
     Notes,
+    Calendar,
+    Pomodoro,
+    Launcher,
 }
 
 public sealed class WidgetState
@@ -78,6 +81,12 @@ public sealed class AppSettings
     // 便签
     public string Notes { get; set; } = "";
 
+    // 快捷启动（绝对路径，个人数据，只在本地设置里）
+    public string[] LauncherItems { get; set; } = Array.Empty<string>();
+
+    // 全局快捷键：Ctrl+Alt+L 显示/隐藏全部卡片
+    public bool HotkeyEnabled { get; set; } = true;
+
     public WidgetState State(WidgetId id)
     {
         var key = Key(id);
@@ -95,7 +104,16 @@ public sealed class AppSettings
         WidgetId.System => "system",
         WidgetId.Weather => "weather",
         WidgetId.Notes => "notes",
+        WidgetId.Calendar => "calendar",
+        WidgetId.Pomodoro => "pomodoro",
+        WidgetId.Launcher => "launcher",
         _ => "clock",
+    };
+
+    /// <summary>首次启动默认显示哪些卡片：新增的番茄钟与快捷启动默认不占版面。</summary>
+    public static readonly WidgetId[] DefaultEnabled =
+    {
+        WidgetId.Clock, WidgetId.System, WidgetId.Weather, WidgetId.Notes, WidgetId.Calendar,
     };
 
     public void EnsureDefaults()
@@ -103,7 +121,7 @@ public sealed class AppSettings
         Widgets ??= new Dictionary<string, WidgetState>(StringComparer.OrdinalIgnoreCase);
         if (FirstRun)
         {
-            foreach (WidgetId id in Enum.GetValues<WidgetId>())
+            foreach (WidgetId id in DefaultEnabled)
                 State(id).Enabled = true;
         }
         Style = Math.Clamp(Style, 1, 3);
@@ -115,6 +133,8 @@ public sealed class AppSettings
         Highlight = Math.Clamp(Highlight, 0, 1.5);
         if (string.IsNullOrWhiteSpace(Tint)) Tint = "Neutral";
         Notes ??= "";
+        LauncherItems ??= Array.Empty<string>();
+        if (LauncherItems.Length > 6) LauncherItems = LauncherItems[..6];
         City ??= "";
     }
 }

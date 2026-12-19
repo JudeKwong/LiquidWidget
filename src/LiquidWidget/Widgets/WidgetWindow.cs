@@ -25,7 +25,7 @@ public abstract class WidgetWindow : Window
         Store = store;
 
         _chrome = new GlassChrome(this, settings, 28, new Thickness(22, 20, 22, 20));
-        _chrome.Glass.IdleIntervalMs = 100;
+        _chrome.Glass.IdleIntervalMs = 150;
         _chrome.Veil.Cursor = Cursors.SizeAll;
         _chrome.Veil.MouseLeftButtonDown += OnVeilMouseDown;
         MouseRightButtonUp += OnWindowRightClick;

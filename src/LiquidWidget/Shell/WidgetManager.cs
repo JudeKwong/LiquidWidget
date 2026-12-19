@@ -50,7 +50,10 @@ public sealed class WidgetManager
             WidgetId.Clock => new ClockWidget(_settings, _store),
             WidgetId.System => new SystemWidget(_settings, _store),
             WidgetId.Weather => new WeatherWidget(_settings, _store),
-            _ => new NotesWidget(_settings, _store),
+            WidgetId.Notes => new NotesWidget(_settings, _store),
+            WidgetId.Calendar => new CalendarWidget(_settings, _store),
+            WidgetId.Pomodoro => new PomodoroWidget(_settings, _store),
+            _ => new LauncherWidget(_settings, _store),
         };
         window.DefaultPosition = DefaultPosition(id);
         window.SettingsRequested += (_, _) => ShowControlCenter();
@@ -171,5 +174,27 @@ public sealed class WidgetManager
         _windows.Clear();
         _center?.Close();
         _center = null;
+    }
+
+    /// <summary>全局快捷键：临时收起/恢复卡片，不改动各自的启用状态。</summary>
+    public void ToggleVisibility()
+    {
+        bool anyVisible = false;
+        foreach (var window in _windows.Values)
+            if (window.IsVisible) { anyVisible = true; break; }
+
+        if (anyVisible)
+        {
+            foreach (var window in _windows.Values) window.Hide();
+            return;
+        }
+
+        foreach (var id in WidgetInfo.Order)
+        {
+            if (!_settings.State(id).Enabled) continue;
+            var window = EnsureWindow(id);
+            window.Show();
+            window.Refresh();
+        }
     }
 }

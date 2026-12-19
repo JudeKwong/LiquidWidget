@@ -9,7 +9,8 @@ public enum IconKind
 {
     Clock, Gauge, CloudSun, Note, Settings, Close, Sliders, Info,
     Sun, Moon, Cloud, Rain, Snow, Thunder, Fog, Drizzle, Check, Refresh,
-    Folder, Power, ChevronDown, Plus, Search, Drop, Logo,
+    Folder, Power, ChevronDown, ChevronLeft, ChevronRight, Plus, Search, Drop, Logo,
+    Calendar, Timer, Launch, Play, Pause,
 }
 
 /// <summary>
@@ -177,6 +178,33 @@ public sealed class IconView : FrameworkElement
                 break;
             case IconKind.Drop:
                 dc.DrawGeometry(brush, null, Geometry.Parse("M12,3.2 C12,3.2 5.6,10.4 5.6,14.4 A6.4,6.4 0 0 0 18.4,14.4 C18.4,10.4 12,3.2 12,3.2 Z"));
+                break;
+            case IconKind.Calendar:
+                DrawStroke(dc, pen, "M5,6 A2,2 0 0 1 7,4 H17 A2,2 0 0 1 19,6 V18 A2,2 0 0 1 17,20 H7 A2,2 0 0 1 5,18 Z", "M5,9 H19", "M8,2.6 V5.4", "M16,2.6 V5.4");
+                foreach (var dot in new[] { new Point(9, 12.6), new Point(12, 12.6), new Point(15, 12.6), new Point(9, 16.2), new Point(12, 16.2) })
+                    dc.DrawEllipse(brush, null, dot, 1.05, 1.05);
+                break;
+            case IconKind.Timer:
+                DrawStroke(dc, pen, "M12,6 A7,7 0 1 1 11.99,6 Z", "M12,13 V9.6", "M10,3.2 H14", "M12,3.2 V6");
+                dc.DrawEllipse(brush, null, new Point(12, 13), 1.1, 1.1);
+                break;
+            case IconKind.Launch:
+                DrawStroke(dc, pen, "M5.6,4.6 H10.4 A1,1 0 0 1 11.4,5.6 V10.4 A1,1 0 0 1 10.4,11.4 H5.6 A1,1 0 0 1 4.6,10.4 V5.6 A1,1 0 0 1 5.6,4.6 Z",
+                    "M13.6,4.6 H18.4 A1,1 0 0 1 19.4,5.6 V10.4 A1,1 0 0 1 18.4,11.4 H13.6 A1,1 0 0 1 12.6,10.4 V5.6 A1,1 0 0 1 13.6,4.6 Z",
+                    "M5.6,12.6 H10.4 A1,1 0 0 1 11.4,13.6 V18.4 A1,1 0 0 1 10.4,19.4 H5.6 A1,1 0 0 1 4.6,18.4 V13.6 A1,1 0 0 1 5.6,12.6 Z",
+                    "M13.6,12.6 H18.4 A1,1 0 0 1 19.4,13.6 V18.4 A1,1 0 0 1 18.4,19.4 H13.6 A1,1 0 0 1 12.6,18.4 V13.6 A1,1 0 0 1 13.6,12.6 Z");
+                break;
+            case IconKind.ChevronLeft:
+                DrawStroke(dc, pen, "M14.2,6 L8.6,12 L14.2,18");
+                break;
+            case IconKind.ChevronRight:
+                DrawStroke(dc, pen, "M9.8,6 L15.4,12 L9.8,18");
+                break;
+            case IconKind.Play:
+                dc.DrawGeometry(brush, null, Geometry.Parse("M8.4,5.4 L18.6,12 L8.4,18.6 Z"));
+                break;
+            case IconKind.Pause:
+                DrawStroke(dc, new Pen(brush, 3) { StartLineCap = PenLineCap.Round, EndLineCap = PenLineCap.Round }, "M9,6 V18", "M15,6 V18");
                 break;
             case IconKind.Logo:
                 DrawLogo(dc, brush);

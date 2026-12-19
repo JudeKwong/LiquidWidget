@@ -225,10 +225,8 @@ public sealed class ControlCenterWindow : Window
     private StackPanel BuildWidgetsPage()
     {
         var page = NewPage("小组件", "选择要显示在桌面上的卡片。拖动卡片空白处移动，右键卡片回到这里。");
-        foreach (var id in WidgetInfo.Order)
-            page.Children.Add(BuildWidgetRow(id));
 
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 4, 0, 12) };
+        var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
         var showAll = new GlassButton { Text = "全部显示", Variant = GlassButtonVariant.Default, Height = 34 };
         showAll.Click += (_, _) => { _manager.ShowAll(); RefreshFromSettings(); UpdateStatus(); };
         var hideAll = new GlassButton { Text = "全部隐藏", Variant = GlassButtonVariant.Ghost, Height = 34, Margin = new Thickness(10, 0, 0, 0) };
@@ -236,6 +234,9 @@ public sealed class ControlCenterWindow : Window
         actions.Children.Add(showAll);
         actions.Children.Add(hideAll);
         page.Children.Add(actions);
+
+        foreach (var id in WidgetInfo.Order)
+            page.Children.Add(BuildWidgetRow(id));
 
         var note = Ui.Label("提示：卡片默认待在桌面层，不会盖住正在用的窗口；需要常驻最前可在「通用」里打开置顶。", 10, Palette.Tertiary);
         note.TextWrapping = TextWrapping.Wrap;
@@ -491,12 +492,20 @@ public sealed class ControlCenterWindow : Window
             _manager.ApplyAll();
         }));
 
-        page.Children.Add(BuildToggleRow("开机自启", "登录 Windows 后自动启动 LiquidWidget（写入当前用户启动项）。", _settings.RunAtStartup, value =>
+        page.Children.Add(BuildToggleRow("开机自启", "登录 Windows 后自动启动 Liquid Widget（写入当前用户启动项）。", _settings.RunAtStartup, value =>
         {
             bool ok = Native.SetAutoStart(value);
             _settings.RunAtStartup = value && ok;
             _store.SaveSoon();
             if (!ok) UpdateStatus("无法写入启动项，请检查权限。");
+        }));
+
+        page.Children.Add(BuildToggleRow("全局快捷键", $"{App.HotKeyText} 快速显示/隐藏全部卡片，不改变各组件的启用状态。", _settings.HotkeyEnabled, value =>
+        {
+            _settings.HotkeyEnabled = value;
+            _store.SaveSoon();
+            App.SetHotKeyEnabled(value);
+            UpdateStatus(value ? $"快捷键已启用：{App.HotKeyText}" : "快捷键已关闭");
         }));
 
         page.Children.Add(BuildToggleRow("排除出屏幕捕获", "真实折射的前提：窗口从截图/录屏里挖掉。关闭后卡片改用不透明外观，截图可见。", _settings.ExcludeFromCapture, value =>

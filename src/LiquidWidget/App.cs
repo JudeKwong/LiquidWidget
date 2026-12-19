@@ -31,6 +31,7 @@ internal sealed class App : Application
     private TrayIcon? _tray;
     private Thread? _listener;
     private EventWaitHandle? _showSignal;
+    private HotKey? _hotkey;
 
     public App(string[] args)
     {
@@ -63,6 +64,7 @@ internal sealed class App : Application
         _manager = new WidgetManager(settings, _store);
         _tray = new TrayIcon(_manager);
         _manager.RestoreVisible();
+        ApplyHotKey(settings.HotkeyEnabled);
         SessionEnding += (_, _) => _store?.Flush();
 
         if (settings.FirstRun)
@@ -231,7 +233,46 @@ internal sealed class App : Application
         try { _store?.Flush(); } catch { }
         try { _tray?.Dispose(); } catch { }
         try { _showSignal?.Dispose(); } catch { }
+        try { _hotkey?.Dispose(); } catch { }
         base.OnExit(e);
+    }
+
+    /// <summary>设置页切换全局快捷键时调用。</summary>
+    public static void SetHotKeyEnabled(bool enabled)
+    {
+        if (Current is App app) app.ApplyHotKey(enabled);
+    }
+
+    /// <summary>当前实际可用的快捷键文案（注册失败时是首选组合，方便界面提示）。</summary>
+    public static string HotKeyText
+    {
+        get
+        {
+            if (Current is App app && app._hotkey is { IsRegistered: true } hotkey && hotkey.Description.Length > 0)
+                return hotkey.Description;
+            return "Ctrl+Alt+Shift+L";
+        }
+    }
+
+    private void ApplyHotKey(bool enabled)
+    {
+        if (!enabled)
+        {
+            _hotkey?.Unregister();
+            return;
+        }
+
+        if (_hotkey is null)
+        {
+            _hotkey = new HotKey();
+            _hotkey.Pressed += (_, _) => Dispatcher.BeginInvoke(() => _manager?.ToggleVisibility());
+        }
+
+        if (_hotkey.IsRegistered) return;
+        if (!_hotkey.Register())
+        {
+            LogError(new InvalidOperationException("全局快捷键注册失败（候选组合均被占用）"));
+        }
     }
 
     private static void LogError(Exception? exception)

@@ -10,8 +10,11 @@ public sealed class TrayIcon : IDisposable
 {
     private readonly Forms.NotifyIcon _notify;
 
+    public static TrayIcon? Current { get; private set; }
+
     public TrayIcon(WidgetManager manager)
     {
+        Current = this;
         var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
 
         var open = new Forms.ToolStripMenuItem("打开控制中心");
@@ -44,6 +47,22 @@ public sealed class TrayIcon : IDisposable
         _notify.DoubleClick += (_, _) => manager.ShowControlCenter();
     }
 
+    /// <summary>托盘气泡提示（番茄钟结束、快捷启动失败等场景）。</summary>
+    public void Notify(string title, string text)
+    {
+        try
+        {
+            _notify.BalloonTipTitle = title;
+            _notify.BalloonTipText = text;
+            _notify.BalloonTipIcon = Forms.ToolTipIcon.Info;
+            _notify.ShowBalloonTip(4000);
+        }
+        catch
+        {
+            // 系统通知被关闭时静默失败。
+        }
+    }
+
     private static Icon LoadIcon()
     {
         try
@@ -61,6 +80,7 @@ public sealed class TrayIcon : IDisposable
 
     public void Dispose()
     {
+        Current = null;
         _notify.Visible = false;
         _notify.Dispose();
     }
