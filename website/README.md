@@ -4,7 +4,6 @@
 
 当前线上地址：
 
-- GitHub Pages：<https://judekwong.github.io/LiquidWidget/>（`.github/workflows/pages.yml` 自动部署 `website/`）
 - Cloudflare Pages：<https://liquid-widget.pages.dev>
 - 自定义域名：`https://liquidwidget.judekwong.com`（Cloudflare Pages，待补 DNS）
 

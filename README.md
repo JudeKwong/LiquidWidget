@@ -6,9 +6,7 @@
 
 > 版本 **1.0.2** · Windows 10 2004+（19041+）· WPF / .NET 8
 
-官网：<https://judekwong.github.io/LiquidWidget/>（GitHub Pages，当前可访问）
-
-> 自定义域名 <https://liquidwidget.judekwong.com> 走 Cloudflare Pages，DNS 记录待补；补好后会自动接管。
+官网：<https://liquidwidget.judekwong.com>（Cloudflare Pages；DNS 记录补齐后生效）
 
 ## 功能
 
