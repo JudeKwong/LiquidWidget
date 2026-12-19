@@ -1,0 +1,260 @@
+using System;
+using System.Globalization;
+using System.Threading;
+using System.Threading.Tasks;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Input;
+using System.Windows.Media;
+using System.Windows.Threading;
+using LiquidWidget.Controls;
+using LiquidWidget.Core;
+using LiquidWidget.Services;
+
+namespace LiquidWidget.Widgets;
+
+/// <summary>
+/// 天气卡片：当前温度、体感、高低温和未来四小时。
+/// 刷新失败时保留上一次成功的数据，状态行提示可点击重试。
+/// </summary>
+public sealed class WeatherWidget : WidgetWindow
+{
+    private readonly WeatherService _service = new();
+    private readonly TextBlock _city = new();
+    private readonly TextBlock _status = new();
+    private readonly IconView _icon = new() { Width = 44, Height = 44, Thickness = 1.7 };
+    private readonly ShadowText _temperature = new() { TextSize = 42, Weight = FontWeights.Light };
+    private readonly TextBlock _condition = new();
+    private readonly TextBlock _detail = new();
+    private readonly TextBlock _highLow = new();
+    private readonly UniformGrid _hours = new() { Columns = 4 };
+    private readonly DispatcherTimer _refreshTimer;
+    private CancellationTokenSource? _cts;
+    private bool _loading;
+    private DateTime _lastFetch = DateTime.MinValue;
+
+    public WeatherWidget(AppSettings settings, SettingsStore store)
+        : base(WidgetId.Weather, settings, store, 340, 214)
+    {
+        _city.FontSize = 12.5;
+        _city.FontWeight = FontWeights.SemiBold;
+        _city.VerticalAlignment = VerticalAlignment.Center;
+
+        _status.FontSize = 10;
+        _status.HorizontalAlignment = HorizontalAlignment.Right;
+        _status.VerticalAlignment = VerticalAlignment.Center;
+        _status.Cursor = Cursors.Hand;
+        _status.MouseLeftButtonUp += (_, e) => { _ = RefreshAsync(force: true); e.Handled = true; };
+
+        var header = new Grid { Height = 18 };
+        header.Children.Add(_city);
+        header.Children.Add(_status);
+
+        _temperature.VerticalAlignment = VerticalAlignment.Center;
+        _condition.FontSize = 12.5;
+        _detail.FontSize = 10.5;
+        _detail.Margin = new Thickness(0, 3, 0, 0);
+        _highLow.FontSize = 10.5;
+        _highLow.Margin = new Thickness(0, 2, 0, 0);
+
+        var tempColumn = new StackPanel { Margin = new Thickness(12, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        tempColumn.Children.Add(_condition);
+        tempColumn.Children.Add(_highLow);
+
+        var main = new Grid { Height = 62, Margin = new Thickness(0, 2, 0, 0) };
+        main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(48) });
+        main.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        main.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        _icon.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(_icon, 0);
+        main.Children.Add(_icon);
+
+        _temperature.Margin = new Thickness(6, 0, 0, 0);
+        Grid.SetColumn(_temperature, 1);
+        main.Children.Add(_temperature);
+
+        Grid.SetColumn(tempColumn, 2);
+        main.Children.Add(tempColumn);
+
+        _hours.Height = 44;
+        _hours.Margin = new Thickness(0, 6, 0, 0);
+        _hours.VerticalAlignment = VerticalAlignment.Bottom;
+
+        var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        Grid.SetRow(header, 0);
+        Grid.SetRow(main, 1);
+        Grid.SetRow(_detail, 2);
+        Grid.SetRow(_hours, 3);
+        root.Children.Add(header);
+        root.Children.Add(main);
+        root.Children.Add(_detail);
+        root.Children.Add(_hours);
+
+        SetContent(root);
+        ApplyInk();
+        ShowSnapshot(Settings.Weather);
+
+        _refreshTimer = new DispatcherTimer { Interval = TimeSpan.FromMinutes(15) };
+        _refreshTimer.Tick += async (_, _) => await RefreshAsync();
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible) _ = RefreshAsync();
+            else _refreshTimer.Stop();
+        };
+    }
+
+    protected override void OnShown()
+    {
+        ApplyInk();
+        ShowSnapshot(Settings.Weather);
+        _ = RefreshAsync();
+        _refreshTimer.Start();
+    }
+
+    protected override void OnSettingsApplied()
+    {
+        ApplyInk();
+        if (Settings.Weather is not null) ShowSnapshot(Settings.Weather);
+    }
+
+    /// <summary>城市变更后由管理器显式触发一次刷新。</summary>
+    public void RefreshWeather() => _ = RefreshAsync(force: true);
+
+    private void ApplyInk()
+    {
+        _city.Foreground = Palette.Primary;
+        _status.Foreground = Palette.Tertiary;
+        _temperature.Foreground = Palette.Primary;
+        _temperature.Shadow = Palette.Shadow;
+        _condition.Foreground = Palette.Primary;
+        _detail.Foreground = Palette.Tertiary;
+        _highLow.Foreground = Palette.Secondary;
+        _icon.Stroke = Palette.Primary;
+    }
+
+    private async Task RefreshAsync(bool force = false)
+    {
+        if (_loading) return;
+        if (!force && DateTime.Now - _lastFetch < TimeSpan.FromMinutes(2)) return;
+        _loading = true;
+        _cts?.Cancel();
+        _cts = new CancellationTokenSource();
+        SetStatus("更新中…");
+
+        try
+        {
+            var result = await _service.FetchAsync(Settings.City, Settings.Latitude, Settings.Longitude, _cts.Token);
+            if (result is null)
+            {
+                SetStatus("更新失败 · 点击重试");
+                return;
+            }
+
+            var snapshot = new WeatherSnapshot
+            {
+                Label = result.Label,
+                Temperature = result.Temperature,
+                Apparent = result.Apparent,
+                High = result.High,
+                Low = result.Low,
+                Humidity = result.Humidity,
+                Wind = result.Wind,
+                Code = result.Code,
+                IsDay = result.IsDay,
+                UpdatedAt = DateTime.Now.ToString("HH:mm", CultureInfo.InvariantCulture),
+                HourTemperatures = result.HourTemperatures,
+                HourCodes = result.HourCodes,
+                HourTimes = result.HourTimes,
+            };
+
+            Settings.City = result.Label;
+            Settings.Latitude = result.Latitude;
+            Settings.Longitude = result.Longitude;
+            Settings.Weather = snapshot;
+            Store.SaveSoon();
+            _lastFetch = DateTime.Now;
+
+            ShowSnapshot(snapshot);
+            SetStatus(snapshot.UpdatedAt + " 更新");
+        }
+        catch (OperationCanceledException)
+        {
+            SetStatus("已取消");
+        }
+        catch
+        {
+            SetStatus("网络不可用 · 点击重试");
+        }
+        finally
+        {
+            _loading = false;
+        }
+    }
+
+    private void ShowSnapshot(WeatherSnapshot? snapshot)
+    {
+        if (snapshot is null)
+        {
+            _city.Text = string.IsNullOrWhiteSpace(Settings.City) ? "未设置城市" : Settings.City;
+            _temperature.Text = "—";
+            _condition.Text = "等待天气数据";
+            _detail.Text = "在控制中心填写城市";
+            _highLow.Text = "";
+            _hours.Children.Clear();
+            _icon.Kind = IconKind.CloudSun;
+            return;
+        }
+
+        _city.Text = snapshot.Label;
+        _temperature.Text = Ui.Temperature(snapshot.Temperature);
+        _condition.Text = WeatherCodes.Describe(snapshot.Code);
+        _detail.Text = $"体感 {Ui.Temperature(snapshot.Apparent)} · 湿度 {snapshot.Humidity:0}% · 风 {snapshot.Wind:0} km/h";
+        _detail.ToolTip = "数据来源 Open-Meteo，每 15 分钟刷新";
+        _highLow.Text = "高 " + Ui.Temperature(snapshot.High) + " · 低 " + Ui.Temperature(snapshot.Low);
+        _highLow.TextAlignment = TextAlignment.Left;
+        _icon.Kind = WeatherCodes.Icon(snapshot.Code, snapshot.IsDay);
+
+        _hours.Children.Clear();
+        int count = Math.Min(4, snapshot.HourTemperatures.Length);
+        for (int i = 0; i < count; i++)
+        {
+            var cell = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
+            var time = Ui.Label(i == 0 ? "现在" : snapshot.HourTimes[i], 10, Palette.Tertiary);
+            time.HorizontalAlignment = HorizontalAlignment.Center;
+            var icon = new IconView
+            {
+                Kind = WeatherCodes.Icon(snapshot.HourCodes[i], snapshot.IsDay),
+                Width = 17,
+                Height = 17,
+                Stroke = Palette.Primary,
+                Margin = new Thickness(0, 2, 0, 1),
+                HorizontalAlignment = HorizontalAlignment.Center,
+            };
+            var temp = Ui.Label(Ui.Temperature(snapshot.HourTemperatures[i]), 11.5, Palette.Primary, FontWeights.Medium);
+            temp.HorizontalAlignment = HorizontalAlignment.Center;
+            cell.Children.Add(time);
+            cell.Children.Add(icon);
+            cell.Children.Add(temp);
+            _hours.Children.Add(cell);
+        }
+    }
+
+    private void SetStatus(string text)
+    {
+        _status.Text = text;
+        _status.Foreground = Palette.Tertiary;
+    }
+
+    public override void Shutdown()
+    {
+        _cts?.Cancel();
+        _refreshTimer.Stop();
+        base.Shutdown();
+    }
+}

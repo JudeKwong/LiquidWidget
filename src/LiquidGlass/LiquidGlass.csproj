@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- 上游默认 net10.0-windows10.0.19041.0；本项目按 Skill 允许的降级路径改到 net8.0-windows。 -->
+    <TargetFramework>net8.0-windows</TargetFramework>
+    <UseWPF>true</UseWPF>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <LangVersion>latest</LangVersion>
+    <EnableWindowsTargeting>true</EnableWindowsTargeting>
+
+    <AssemblyName>LiquidGlass</AssemblyName>
+    <RootNamespace>LiquidGlass</RootNamespace>
+    <Version>1.0.0</Version>
+    <Authors>WinIslands</Authors>
+    <Product>LiquidGlass</Product>
+    <Description>CPU liquid-glass material for WPF: real desktop refraction, dispersion, rim highlight, with a drop-in FrameworkElement.</Description>
+    <PackageLicenseExpression>MIT</PackageLicenseExpression>
+  </PropertyGroup>
+
+</Project>

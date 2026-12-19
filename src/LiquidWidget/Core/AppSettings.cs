@@ -1,0 +1,120 @@
+using System;
+using System.Collections.Generic;
+using System.Text.Json.Serialization;
+
+namespace LiquidWidget.Core;
+
+public enum WidgetId
+{
+    Clock,
+    System,
+    Weather,
+    Notes,
+}
+
+public sealed class WidgetState
+{
+    public bool Enabled { get; set; }
+    public double? X { get; set; }
+    public double? Y { get; set; }
+
+    public WidgetState Clone() => new() { Enabled = Enabled, X = X, Y = Y };
+}
+
+public sealed class WeatherSnapshot
+{
+    public string Label { get; set; } = "";
+    public double Temperature { get; set; }
+    public double Apparent { get; set; }
+    public double High { get; set; }
+    public double Low { get; set; }
+    public double Humidity { get; set; }
+    public double Wind { get; set; }
+    public int Code { get; set; }
+    public bool IsDay { get; set; } = true;
+    public string UpdatedAt { get; set; } = "";
+    public double[] HourTemperatures { get; set; } = Array.Empty<double>();
+    public int[] HourCodes { get; set; } = Array.Empty<int>();
+    public string[] HourTimes { get; set; } = Array.Empty<string>();
+}
+
+/// <summary>
+/// 全部用户设置。存在 %AppData%\LiquidWidget\settings.json，
+/// 属于个人数据，不进发布目录。
+/// </summary>
+public sealed class AppSettings
+{
+    public int Schema { get; set; } = 1;
+    public string Version { get; set; } = Program.VersionText;
+    public bool FirstRun { get; set; } = true;
+
+    // 外观
+    // 默认外观：晶莹通透（第 3 套搭配）
+    public int Style { get; set; } = 3;
+    public bool Custom { get; set; }
+    public double Transparency { get; set; } = 0.95;
+    public double Blur { get; set; } = 0.50;
+    public double Refraction { get; set; } = 26;
+    public double Edge { get; set; } = 22;
+    public double Dispersion { get; set; } = 0.30;
+    public double Highlight { get; set; } = 0.62;
+    public string Tint { get; set; } = "Neutral";
+
+    // 行为
+    public bool Topmost { get; set; }
+    public bool ExcludeFromCapture { get; set; } = true;
+    public bool RunAtStartup { get; set; }
+    public bool ShowSeconds { get; set; }
+
+    // 组件
+    public Dictionary<string, WidgetState> Widgets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+
+    // 天气
+    public string City { get; set; } = "";
+    public double? Latitude { get; set; }
+    public double? Longitude { get; set; }
+    public WeatherSnapshot? Weather { get; set; }
+
+    // 便签
+    public string Notes { get; set; } = "";
+
+    public WidgetState State(WidgetId id)
+    {
+        var key = Key(id);
+        if (!Widgets.TryGetValue(key, out var state))
+        {
+            state = new WidgetState();
+            Widgets[key] = state;
+        }
+        return state;
+    }
+
+    public static string Key(WidgetId id) => id switch
+    {
+        WidgetId.Clock => "clock",
+        WidgetId.System => "system",
+        WidgetId.Weather => "weather",
+        WidgetId.Notes => "notes",
+        _ => "clock",
+    };
+
+    public void EnsureDefaults()
+    {
+        Widgets ??= new Dictionary<string, WidgetState>(StringComparer.OrdinalIgnoreCase);
+        if (FirstRun)
+        {
+            foreach (WidgetId id in Enum.GetValues<WidgetId>())
+                State(id).Enabled = true;
+        }
+        Style = Math.Clamp(Style, 1, 3);
+        Transparency = Math.Clamp(Transparency, 0, 1);
+        Blur = Math.Clamp(Blur, 0, 1);
+        Refraction = Math.Clamp(Refraction, 0, 80);
+        Edge = Math.Clamp(Edge, 1, 80);
+        Dispersion = Math.Clamp(Dispersion, 0, 1);
+        Highlight = Math.Clamp(Highlight, 0, 1.5);
+        if (string.IsNullOrWhiteSpace(Tint)) Tint = "Neutral";
+        Notes ??= "";
+        City ??= "";
+    }
+}

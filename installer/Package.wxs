@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  用 WiX 7 构建 x64 安装包：
+    wix build installer\Package.wxs -d ProductVersion=1.0.0 -d SourceExe=<exe 路径> -d IconPath=<ico 路径> -o <输出.msi>
+  安装范围为当前用户（%LocalAppData%\Programs\Liquid Widget），不需要管理员权限。
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+  <Package Name="Liquid Widget"
+           Manufacturer="Liquid Widget contributors"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="6f1d2f7a-8c3b-4a1e-9d5f-2a7b6c4e8d10"
+           Scope="perUser"
+           Compressed="yes"
+           Language="2052">
+
+    <MajorUpgrade DowngradeErrorMessage="已安装更新版本的 Liquid Widget。" />
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="AppIcon" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/JudeKwong/LiquidWidget" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+
+    <Feature Id="Main" Title="Liquid Widget" Level="1">
+      <ComponentGroupRef Id="AppFiles" />
+      <ComponentRef Id="StartMenuComponent" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="Liquid Widget" />
+      </Directory>
+    </StandardDirectory>
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="ProgramMenuDir" Name="Liquid Widget" />
+    </StandardDirectory>
+  </Fragment>
+
+  <Fragment>
+    <ComponentGroup Id="AppFiles" Directory="INSTALLFOLDER">
+      <Component Id="MainExecutable" Guid="a4b6c9e2-1f3d-4b8a-9c7e-5d2f6a8b1c30">
+        <File Id="AppExe"
+              Source="$(var.SourceExe)"
+              Name="Liquid Widget.exe"
+              KeyPath="yes" />
+      </Component>
+    </ComponentGroup>
+
+    <Component Id="StartMenuComponent" Directory="ProgramMenuDir" Guid="c8d1e4f7-2a5b-4c9d-8e1f-3b6a7c9d2e40">
+      <Shortcut Id="StartMenuShortcut"
+                Name="Liquid Widget"
+                Description="桌面小组件 · 液态玻璃"
+                Target="[INSTALLFOLDER]Liquid Widget.exe"
+                WorkingDirectory="INSTALLFOLDER"
+                Icon="AppIcon" />
+      <RemoveFolder Id="RemoveProgramMenuDir" On="uninstall" />
+      <RegistryValue Root="HKCU" Key="Software\Liquid Widget" Name="Installed" Type="integer" Value="1" KeyPath="yes" />
+    </Component>
+  </Fragment>
+</Wix>
