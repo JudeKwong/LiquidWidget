@@ -120,6 +120,8 @@ Debug 与 Release、修改前后各跑一次，哈希一致（只改了宿主侧
 | `LiquidWidget-1.0.1-windows-x64-portable.exe` | `--selftest` 通过，哈希 `09268A4D…53B7FB`；ProductVersion 1.0.1 |
 | `LiquidWidget-1.0.1-windows-arm64-portable.exe` | PE Machine = 0xAA64（ARM64），本机为 x64 无法运行 |
 | `LiquidWidget-1.0.1-windows-x64-installer.msi` | 静默安装 → 开始菜单快捷方式 → 安装目录 `--selftest` → 静默卸载，文件与快捷方式均清理干净 |
-| `SHA256SUMS.txt` | 三个资产的 SHA-256，与上传文件核对一致 |
+| `SHA256SUMS.txt` | 三个资产的 SHA-256，与本地清单逐行一致 |
 
 发布流程：源码提交 → `v1.0.1` tag → 四个资产上传 GitHub Release；本地只保留 x64 便携版。
+
+上传后核对：GitHub API 返回的三个资产字节数与本地文件完全相同，`SHA256SUMS.txt` 内容逐行一致；从 Release 回下载大文件时本机网络卡在 0 字节，未做「下载后重算哈希」这一步，已用字节数 + 清单一致性替代。
