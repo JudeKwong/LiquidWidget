@@ -75,7 +75,7 @@ npx wrangler deploy      # 同时维护两个 Worker 自定义域名
 | --- | --- |
 | `index.html` | 首页（导航 / 首屏 / 11 个功能 / 下载） |
 | `styles.css` | 版式、玻璃卡片、响应式 |
-| `app.js` | 背景 canvas、玻璃组件挂载、GitHub Release 下载链接 |
+| `app.js` | 背景 canvas、玻璃组件挂载、最新版本号 |
 | `glass/` | Qyin Liquid Glass 2.0.0（MIT，保留文件头） |
 | `_headers` | Cloudflare Pages 安全头与缓存策略 |
 | `robots.txt` / `sitemap.xml` | 搜索引擎 |
@@ -87,4 +87,6 @@ npx wrangler deploy      # 同时维护两个 Worker 自定义域名
 
 ## 更新内容
 
-修改 HTML/CSS/JS 后重新部署即可。下载按钮会自动读取 GitHub 最新 Release 的资产名并替换链接，不需要每次改版本号。
+修改 HTML/CSS/JS 后重新部署即可。下载入口（安装包 / x64 便携版 / arm64 便携版）统一指向
+<https://github.com/JudeKwong/LiquidWidget/releases>，发新版不用改站点；「最新版本」的数字用 GitHub API
+读最新 tag 自动更新，取不到时保留 HTML 里的兜底值。

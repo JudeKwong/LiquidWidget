@@ -153,7 +153,7 @@
     }, 1800);
   }
 
-  /* ── 下载链接：读取 GitHub 最新 Release ── */
+  /* ── 下载：所有入口统一指向 GitHub Releases 页面，这里只同步最新版本号 ── */
 
   const repo = 'JudeKwong/LiquidWidget';
   fetch(`https://api.github.com/repos/${repo}/releases/latest`, {
@@ -165,16 +165,6 @@
       const version = String(release.tag_name || '').replace(/^v/i, '');
       if (!version) return;
       for (const node of document.querySelectorAll('[data-version]')) node.textContent = version;
-
-      const find = (suffix) => (release.assets || []).find((asset) => asset.name.endsWith(suffix));
-      const wire = (id, suffix) => {
-        const asset = find(suffix);
-        const node = document.getElementById(id);
-        if (asset && node) node.href = asset.browser_download_url;
-      };
-      wire('dlMsi', 'installer.msi');
-      wire('dlX64', 'x64-portable.exe');
-      wire('dlArm', 'arm64-portable.exe');
     })
-    .catch(() => { /* 离线时保留 releases/latest 链接 */ });
+    .catch(() => { /* 离线时保留 HTML 里的兜底版本号 */ });
 })();
