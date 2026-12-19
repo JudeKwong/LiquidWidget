@@ -4,7 +4,7 @@
 做真实的折射、色散与边沿高光——拖动卡片时，壁纸和后面的窗口会真的在玻璃边沿弯折，
 而不是给界面自己加一层模糊。
 
-> 版本 **1.0.1beta1**（本地迭代，未发布；GitHub 最新正式版为 1.0.0）· Windows 10 2004+（19041+）· WPF / .NET 8
+> 版本 **1.0.1** · Windows 10 2004+（19041+）· WPF / .NET 8
 
 ## 功能
 
@@ -30,8 +30,8 @@
 
 下载：<https://github.com/JudeKwong/LiquidWidget/releases/latest>
 
-- 安装版：`LiquidWidget-1.0.0-windows-x64-installer.msi`
-- 便携版：`LiquidWidget-1.0.0-windows-x64-portable.exe` / `LiquidWidget-1.0.0-windows-arm64-portable.exe`
+- 安装版：`LiquidWidget-1.0.1-windows-x64-installer.msi`
+- 便携版：`LiquidWidget-1.0.1-windows-x64-portable.exe` / `LiquidWidget-1.0.1-windows-arm64-portable.exe`
 
 首次启动会打开控制中心，时钟、系统监控、天气、便签、日历五张卡片默认排在主屏右侧；番茄钟与快捷启动可在控制中心打开。关闭控制中心不会退出程序，
 从托盘图标（或再启动一次 exe）可以重新打开。

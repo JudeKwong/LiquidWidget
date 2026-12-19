@@ -1,4 +1,4 @@
-# 验收记录 · Liquid Widget 1.0.0
+# 验收记录 · Liquid Widget 1.0.1
 
 ## 本版变更
 
@@ -112,3 +112,14 @@ Debug 与 Release、修改前后各跑一次，哈希一致（只改了宿主侧
 | 快捷键文案 | 「通用」页显示实际注册的组合，不是写死的首选组合 |
 
 未验证：番茄钟 25 分钟完整走完的托盘提示（与暂停/继续共用同一计时状态机，未做 25 分钟实跑）；快捷启动点击真实启动程序（只验证了图标与按钮，未在本机弹出外部程序）。
+
+## 1.0.1 正式版发布资产验证
+
+| 资产 | 验证 |
+| --- | --- |
+| `LiquidWidget-1.0.1-windows-x64-portable.exe` | `--selftest` 通过，哈希 `09268A4D…53B7FB`；ProductVersion 1.0.1 |
+| `LiquidWidget-1.0.1-windows-arm64-portable.exe` | PE Machine = 0xAA64（ARM64），本机为 x64 无法运行 |
+| `LiquidWidget-1.0.1-windows-x64-installer.msi` | 静默安装 → 开始菜单快捷方式 → 安装目录 `--selftest` → 静默卸载，文件与快捷方式均清理干净 |
+| `SHA256SUMS.txt` | 三个资产的 SHA-256，与上传文件核对一致 |
+
+发布流程：源码提交 → `v1.0.1` tag → 四个资产上传 GitHub Release；本地只保留 x64 便携版。
