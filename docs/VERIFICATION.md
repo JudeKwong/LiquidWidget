@@ -1,4 +1,4 @@
-# 验收记录 · Liquid Widget 1.0.2beta1
+# 验收记录 · Liquid Widget 1.0.2
 
 ## 本版变更
 
@@ -141,3 +141,14 @@ Debug 与 Release、修改前后各跑一次，哈希一致（只改了宿主侧
 | 全屏自动隐藏 / 夜间高光 / 配置导入导出 | 已接入界面与设置；全屏与导入导出未做侵入式实跑（导入会重启程序） |
 
 未完成（下一批）：卡片缩放/网格吸附、农历与日程、系统监控的电池/Top 进程/GPU、中英文切换。
+
+## 1.0.2 正式版发布资产验证
+
+| 资产 | 验证 |
+| --- | --- |
+| `LiquidWidget-1.0.2-windows-x64-portable.exe` | `--selftest` 通过，哈希 `09268A4D…53B7FB`；ProductVersion 1.0.2 |
+| `LiquidWidget-1.0.2-windows-arm64-portable.exe` | PE Machine = 0xAA64（ARM64），本机仅能校验格式 |
+| `LiquidWidget-1.0.2-windows-x64-installer.msi` | 静默安装 → 开始菜单快捷方式 → 安装目录 `--selftest` → 静默卸载，无残留 |
+| `SHA256SUMS.txt` | 三个资产的 SHA-256，与本地清单一致 |
+
+发布流程：源码提交 → `v1.0.2` tag → 四个资产上传 GitHub Release；本地只保留 x64 便携版。
