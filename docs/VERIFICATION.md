@@ -265,3 +265,7 @@ SHA-256：
 
 本地按仓库规则只保留 `releases/1.0.3/LiquidWidget-1.0.3-windows-x64-portable/` 下的 x64 便携版；
 beta 目录在正式版发布后删除，不保留重复副本。
+
+上传后核对（`gh release view v1.0.3`）：4 个资产均为 `uploaded`，字节数与本地逐一相同
+（x64 72,995,188 / arm64 69,197,772 / MSI 66,228,224 / SHA256SUMS 336）；Release 非 draft、非 prerelease，
+已标记为 Latest，tag `v1.0.3` 指向提交 `69e9803`。Release 正文取自本文件同版更新记录。
