@@ -1,8 +1,10 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 using LiquidGlass;
 using LiquidWidget.Core;
@@ -15,22 +17,40 @@ namespace LiquidWidget.Shell;
 /// </summary>
 public sealed class GlassChrome
 {
+    private static readonly List<GlassChrome> Lives = new();
+    private static Dictionary<IntPtr, int> _zOrder = new();
+    private static DateTime _zOrderAt = DateTime.MinValue;
+
     private readonly Window _window;
+    private readonly AppSettings _settings;
     private readonly Border _fallback;
     private readonly DispatcherTimer _health;
     private readonly DispatcherTimer _inkTimer;
+    private readonly DispatcherTimer _autoTimer;
     private readonly double _radius;
     private bool _fallbackVisible;
     private bool _lumaInitialized;
     private double _lumaEma;
     private DateTime _lastInkSwitch = DateTime.MinValue;
+    private double _lastAutoLuma;
+    private int _dynamicScore;
+    private int _idleBase;
+    private bool _dynamic;
+    private uint _appliedTint;
+    private bool _patching;
+    private byte[]? _snapshot;
+    private int _snapshotWidth;
+    private int _snapshotHeight;
+    private DateTime _snapshotAt = DateTime.MinValue;
 
     public GlassChrome(Window window, AppSettings settings, double radius = 28, Thickness? contentMargin = null)
     {
         _window = window;
+        _settings = settings;
         _radius = radius;
         Ink = new InkPalette();
         Glass = new LiquidGlassLayer { CornerRadius = radius, Material = GlassLook.Create(settings) };
+        Glass.BackdropPatcher = PatchBackdrop;
 
         _fallback = new Border
         {
@@ -64,9 +84,17 @@ public sealed class GlassChrome
         _inkTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
         _inkTimer.Tick += (_, _) => PollInk();
         _inkTimer.Start();
+
+        // 壁纸取色与动态画面自适应都放在 2.5s 这一档，避免逐帧改材质。
+        _autoTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2500) };
+        _autoTimer.Tick += (_, _) => AutoTick();
+        _autoTimer.Start();
     }
 
     public InkPalette Ink { get; }
+
+    /// <summary>自检用：有多少次把下层玻璃窗口补回背景。</summary>
+    public static long PatchCount { get; private set; }
 
     public LiquidGlassLayer Glass { get; }
 
@@ -82,6 +110,8 @@ public sealed class GlassChrome
         var handle = new WindowInteropHelper(_window).Handle;
         if (handle == IntPtr.Zero) return;
 
+        if (!Lives.Contains(this)) Lives.Add(this);
+
         bool want = settings.ExcludeFromCapture;
         bool excluded = DesktopBackdropCapture.ExcludeFromCapture(handle, want);
         Glass.IsActive = want && excluded;
@@ -91,6 +121,7 @@ public sealed class GlassChrome
 
     public void Apply(AppSettings settings)
     {
+        _appliedTint = 0;
         Glass.Material = GlassLook.Create(settings);
         Activate(settings);
     }
@@ -155,10 +186,212 @@ public sealed class GlassChrome
 
     public void Deactivate()
     {
+        Lives.Remove(this);
         _health.Stop();
         _inkTimer.Stop();
+        _autoTimer.Stop();
         Glass.IsActive = false;
         var handle = new WindowInteropHelper(_window).Handle;
         if (handle != IntPtr.Zero) DesktopBackdropCapture.ExcludeFromCapture(handle, false);
+    }
+
+    /// <summary>壁纸取色 + 动态画面降帧。</summary>
+    private void AutoTick()
+    {
+        if (!Glass.IsActive) return;
+        ApplyBackdropTint();
+        ApplyAdaptive();
+    }
+
+    private void ApplyBackdropTint()
+    {
+        var material = Glass.Material;
+        if (material is null) return;
+
+        if (!_settings.WallpaperTint)
+        {
+            uint baseTint = GlassLook.TintValue(_settings.Tint);
+            if (material.Tint == baseTint) return;
+            material.Tint = baseTint;
+            Glass.RequestRedraw();
+            return;
+        }
+
+        var backdrop = Glass.BackdropColor;
+        // 只取一点环境色：85% 保持原来的冷暖，15% 吸背后的颜色。
+        uint tint = BlendTint(GlassLook.TintValue(_settings.Tint), backdrop, 0.15);
+        if (tint == _appliedTint) return;
+        _appliedTint = tint;
+        material.Tint = tint;
+        Glass.RequestRedraw();
+    }
+
+    private static uint BlendTint(uint baseTint, System.Windows.Media.Color backdrop, double amount)
+    {
+        double r = ((baseTint >> 16) & 0xFF) * (1 - amount) + backdrop.R * amount;
+        double g = ((baseTint >> 8) & 0xFF) * (1 - amount) + backdrop.G * amount;
+        double b = (baseTint & 0xFF) * (1 - amount) + backdrop.B * amount;
+        uint ri = (uint)Math.Clamp(r, 0, 255);
+        uint gi = (uint)Math.Clamp(g, 0, 255);
+        uint bi = (uint)Math.Clamp(b, 0, 255);
+        return (ri << 16) | (gi << 8) | bi;
+    }
+
+    /// <summary>背后画面持续变化时把刷新降下来；静止后恢复卡片自己的节奏。</summary>
+    private void ApplyAdaptive()
+    {
+        if (!_settings.AdaptiveGlass)
+        {
+            if (_dynamic)
+            {
+                Glass.IdleIntervalMs = _idleBase;
+                _dynamic = false;
+            }
+            _dynamicScore = 0;
+            return;
+        }
+
+        double luma = Glass.BackdropLuminance;
+        bool changed = Math.Abs(luma - _lastAutoLuma) > 0.006;
+        _lastAutoLuma = luma;
+        _dynamicScore = changed ? Math.Min(6, _dynamicScore + 1) : Math.Max(0, _dynamicScore - 1);
+
+        bool wantDynamic = _dynamicScore >= 2;
+        if (wantDynamic && !_dynamic)
+        {
+            _idleBase = Glass.IdleIntervalMs;
+            Glass.IdleIntervalMs = Math.Max(280, _idleBase);
+            _dynamic = true;
+        }
+        else if (!wantDynamic && _dynamic)
+        {
+            Glass.IdleIntervalMs = _idleBase;
+            _dynamic = false;
+        }
+    }
+
+    /// <summary>
+    /// 抓屏会把所有玻璃窗口都挖掉，于是"上层玻璃透过下层玻璃"的地方会露出桌面。
+    /// 这里把位于本窗口下方的其它玻璃窗口重新渲染进来，补回真实的下层画面，
+    /// 保证玻璃只透出它下面的内容。
+    /// </summary>
+    private void PatchBackdrop(byte[] pixels, int width, int height, int screenX, int screenY)
+    {
+        if (_patching || Lives.Count <= 1) return;
+        _patching = true;
+        try
+        {
+            var selfHandle = new WindowInteropHelper(_window).Handle;
+            if (selfHandle == IntPtr.Zero) return;
+            var order = ZOrderTable();
+            if (!order.TryGetValue(selfHandle, out int selfIndex)) return;
+
+            foreach (var chrome in Lives.ToArray())
+            {
+                if (ReferenceEquals(chrome, this) || chrome._patching) continue;
+
+                var window = chrome._window;
+                if (!window.IsVisible || window.WindowState == WindowState.Minimized || window.Opacity <= 0.01) continue;
+
+                var handle = new WindowInteropHelper(window).Handle;
+                if (handle == IntPtr.Zero || !order.TryGetValue(handle, out int otherIndex)) continue;
+                if (otherIndex < selfIndex) continue; // 在我的上面：它本来就会盖住我
+
+                int x, y, w, h;
+                try
+                {
+                    var origin = window.PointToScreen(new Point(0, 0));
+                    var dpi = VisualTreeHelper.GetDpi(window);
+                    x = (int)Math.Round(origin.X);
+                    y = (int)Math.Round(origin.Y);
+                    w = (int)Math.Round(window.ActualWidth * dpi.DpiScaleX);
+                    h = (int)Math.Round(window.ActualHeight * dpi.DpiScaleY);
+                }
+                catch
+                {
+                    continue;
+                }
+
+                if (w < 2 || h < 2) continue;
+                int left = Math.Max(screenX, x);
+                int top = Math.Max(screenY, y);
+                int right = Math.Min(screenX + width, x + w);
+                int bottom = Math.Min(screenY + height, y + h);
+                if (right <= left || bottom <= top) continue;
+
+                var snapshot = chrome.RenderSnapshot(w, h);
+                if (snapshot is null) continue;
+                PatchCount++;
+
+                for (int row = top; row < bottom; row++)
+                {
+                    int dst = ((row - screenY) * width + (left - screenX)) * 4;
+                    int src = ((row - y) * w + (left - x)) * 4;
+                    for (int col = left; col < right; col++, dst += 4, src += 4)
+                    {
+                        int alpha = snapshot[src + 3];
+                        if (alpha == 0) continue;
+                        if (alpha == 255)
+                        {
+                            pixels[dst] = snapshot[src];
+                            pixels[dst + 1] = snapshot[src + 1];
+                            pixels[dst + 2] = snapshot[src + 2];
+                            pixels[dst + 3] = 255;
+                            continue;
+                        }
+
+                        int inverse = 255 - alpha;
+                        // 源是 Pbgra32（已预乘），目标是 BGRA（不透明），直接叠加即可。
+                        pixels[dst] = (byte)Math.Min(255, snapshot[src] + pixels[dst] * inverse / 255);
+                        pixels[dst + 1] = (byte)Math.Min(255, snapshot[src + 1] + pixels[dst + 1] * inverse / 255);
+                        pixels[dst + 2] = (byte)Math.Min(255, snapshot[src + 2] + pixels[dst + 2] * inverse / 255);
+                        pixels[dst + 3] = 255;
+                    }
+                }
+            }
+        }
+        catch
+        {
+            // 补丁只是视觉修正，失败时保持原始抓屏。
+        }
+        finally
+        {
+            _patching = false;
+        }
+    }
+
+    /// <summary>把本窗口当前画面渲染成一张 BGRA 位图，供上层窗口当作背景。缓存 120ms。</summary>
+    private byte[]? RenderSnapshot(int width, int height)
+    {
+        if (_snapshot is not null && _snapshotWidth == width && _snapshotHeight == height &&
+            (DateTime.UtcNow - _snapshotAt).TotalMilliseconds < 120)
+            return _snapshot;
+
+        try
+        {
+            var dpi = VisualTreeHelper.GetDpi(_window);
+            var bitmap = new RenderTargetBitmap(width, height, 96 * dpi.DpiScaleX, 96 * dpi.DpiScaleY, PixelFormats.Pbgra32);
+            bitmap.Render(_window);
+
+            var bytes = new byte[width * height * 4];
+            bitmap.CopyPixels(bytes, width * 4, 0);
+            _snapshot = bytes;
+            _snapshotWidth = width;
+            _snapshotHeight = height;
+            _snapshotAt = DateTime.UtcNow;
+            return bytes;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static Dictionary<IntPtr, int> ZOrderTable()
+    {
+        if (_zOrder.Count > 0 && (DateTime.UtcNow - _zOrderAt).TotalMilliseconds < 50) return _zOrder;
+        _zOrder = Native.WindowZOrder();
+        _zOrderAt = DateTime.UtcNow;
+        return _zOrder;
     }
 }

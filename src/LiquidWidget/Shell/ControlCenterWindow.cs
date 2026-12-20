@@ -6,17 +6,15 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
-using System.Windows.Threading;
 using LiquidWidget.Controls;
 using LiquidWidget.Core;
 using LiquidWidget.Services;
-using LiquidWidget.Widgets;
 
 namespace LiquidWidget.Shell;
 
 /// <summary>
-/// 控制中心：一整块液态玻璃窗口，三页分别是小组件、外观、通用。
-/// 页内控件都是同一套玻璃膜材质（抓屏层只做窗口这一层）。
+/// 控制中心：一整块液态玻璃窗口，四页分别是小组件、布局、外观、通用。
+/// 这里只放全局设置——单张卡片的选项在卡片上右键「设置…」，用卡片自己的设置窗口。
 /// </summary>
 public sealed class ControlCenterWindow : Window
 {
@@ -26,18 +24,18 @@ public sealed class ControlCenterWindow : Window
     private readonly GlassChrome _chrome;
     private readonly GlassSegmented _tabs;
     private readonly Grid _pageHost = new();
-    private readonly ScrollViewer[] _pages = new ScrollViewer[3];
+    private readonly ScrollViewer?[] _pages = new ScrollViewer?[5];
     private readonly TextBlock _status = new();
     private readonly List<(WidgetId Id, GlassToggle Toggle)> _widgetToggles = new();
     private readonly List<GlassCardButton> _presetCards = new();
-    private readonly Dictionary<string, GlassSlider> _sliders = new();
-    private readonly Dictionary<string, TextBlock> _sliderValues = new();
     private readonly List<(string Tint, GlassButton Button)> _tintButtons = new();
+    private readonly List<(string Name, GlassButton Apply)> _layoutButtons = new();
     private readonly UpdateService _updateService = new();
     private GlassButton? _updateButton;
     private TextBlock? _updateStatus;
-    private string? _latestUrl;
-    private string? _latestTag;
+    private TextBox? _updateLog;
+    private SettingsUi? _ui;
+    private UpdateInfo? _latest;
     private bool _syncing;
 
     public ControlCenterWindow(AppSettings settings, SettingsStore store, WidgetManager manager)
@@ -47,7 +45,7 @@ public sealed class ControlCenterWindow : Window
         _manager = manager;
 
         Width = 520;
-        Height = 612;
+        Height = 680;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
@@ -60,12 +58,12 @@ public sealed class ControlCenterWindow : Window
         Title = "Liquid Widget 控制中心";
 
         _chrome = new GlassChrome(this, settings, 30, new Thickness(26, 22, 26, 18));
-        _chrome.Glass.IdleIntervalMs = 800;
+        _chrome.Glass.IdleIntervalMs = GpuInfo.Active ? 800 : 1600;
         Content = _chrome.Root;
 
         _tabs = new GlassSegmented
         {
-            Items = new[] { "小组件", "外观", "通用" },
+            Items = new[] { "小组件", "布局", "外观", "通用", "维护" },
             SelectedIndex = 0,
             Height = 42,
             Margin = new Thickness(0, 16, 0, 14),
@@ -100,6 +98,7 @@ public sealed class ControlCenterWindow : Window
         Loaded += (_, _) =>
         {
             _chrome.Activate(_settings);
+            if (!GpuInfo.Active) _chrome.Glass.IdleIntervalMs = Math.Max(1600, _chrome.Glass.IdleIntervalMs * 2);
             UpdateStatus();
         };
         Closing += (_, e) =>
@@ -108,7 +107,12 @@ public sealed class ControlCenterWindow : Window
             e.Cancel = true;
             Hide();
         };
+
+        if (settings.AutoCheckUpdate)
+            Dispatcher.BeginInvoke(new Action(async () => await SilentUpdateCheckAsync()));
     }
+
+    private InkPalette Palette => _chrome.Ink;
 
     private UIElement BuildHeader()
     {
@@ -176,29 +180,29 @@ public sealed class ControlCenterWindow : Window
         return footer;
     }
 
-    private InkPalette Palette => _chrome.Ink;
-
     private void BuildPages()
     {
         _widgetToggles.Clear();
         _presetCards.Clear();
-        _sliders.Clear();
-        _sliderValues.Clear();
         _tintButtons.Clear();
+        _layoutButtons.Clear();
         _pageHost.Children.Clear();
+        _ui = new SettingsUi(Palette, Commit);
 
         var widgets = BuildWidgetsPage();
+        var layout = BuildLayoutPage();
         var look = BuildLookPage();
         var general = BuildGeneralPage();
+        var maintenance = BuildMaintenancePage();
 
-        for (int i = 0; i < 3; i++)
+        for (int i = 0; i < 5; i++)
         {
             var scroller = new ScrollViewer
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 Focusable = false,
-                Content = i switch { 0 => widgets, 1 => look, _ => general },
+                Content = i switch { 0 => widgets, 1 => layout, 2 => look, 3 => general, _ => maintenance },
             };
             _pages[i] = scroller;
             _pageHost.Children.Add(scroller);
@@ -210,13 +214,13 @@ public sealed class ControlCenterWindow : Window
         for (int i = 0; i < _pages.Length; i++)
         {
             if (_pages[i] is null) continue;
-            _pages[i].Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
+            _pages[i]!.Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
         }
         if (_tabs.SelectedIndex != index) _tabs.SelectedIndex = index;
     }
 
     /// <summary>供自检/自动化切换页签。</summary>
-    public void SelectTab(int index) => ShowPage(Math.Clamp(index, 0, 2));
+    public void SelectTab(int index) => ShowPage(Math.Clamp(index, 0, 4));
 
     private StackPanel NewPage(string heading, string hint)
     {
@@ -229,9 +233,15 @@ public sealed class ControlCenterWindow : Window
         return page;
     }
 
+    private void Commit()
+    {
+        _store.SaveSoon();
+        UpdateStatus();
+    }
+
     private StackPanel BuildWidgetsPage()
     {
-        var page = NewPage("小组件", "选择要显示在桌面上的卡片。拖动卡片空白处移动，右键卡片回到这里。");
+        var page = NewPage("小组件", "只控制显示与否。单张卡片的专属选项请右键卡片 →「设置…」，在卡片自己的窗口里改。");
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
         var showAll = new GlassButton { Text = "全部显示", Variant = GlassButtonVariant.Default, Height = 34 };
@@ -308,9 +318,155 @@ public sealed class ControlCenterWindow : Window
         _syncing = false;
     }
 
+    private StackPanel BuildLayoutPage()
+    {
+        var page = NewPage("布局", "把当前「显示哪些卡片 + 各自位置和尺寸」存成一套方案，切场景时一键换回。");
+
+        var nameRow = new Grid { Height = 38, Margin = new Thickness(0, 0, 0, 10) };
+        nameRow.Children.Add(new GlassSurface { CornerRadius = 19 });
+        var nameBox = new TextBox
+        {
+            Text = "我的布局",
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(14, 0, 8, 0),
+            FontSize = 12.5,
+            FontFamily = Ui.TextFont,
+            Foreground = Palette.Primary,
+            CaretBrush = Palette.Accent,
+            SelectionBrush = Palette.Accent,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 104, 0),
+        };
+        System.Windows.Automation.AutomationProperties.SetName(nameBox, "布局名称");
+        var save = new GlassButton
+        {
+            Text = "保存当前布局",
+            Height = 30,
+            Pad = 12,
+            TextSize = 11,
+            Variant = GlassButtonVariant.Default,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 4, 0),
+        };
+        save.Click += (_, _) =>
+        {
+            _manager.SaveLayout(nameBox.Text);
+            UpdateStatus("布局已保存：" + nameBox.Text.Trim());
+            RefreshFromSettings();
+        };
+        nameRow.Children.Add(nameBox);
+        nameRow.Children.Add(save);
+        page.Children.Add(nameRow);
+
+        if (_settings.Layouts.Count == 0)
+        {
+            var empty = Ui.Label("还没有保存过布局。摆好卡片后起个名字保存即可。", 10.5, Palette.Tertiary);
+            empty.TextWrapping = TextWrapping.Wrap;
+            empty.Margin = new Thickness(2, 2, 0, 10);
+            page.Children.Add(empty);
+        }
+
+        foreach (var profile in _settings.Layouts)
+        {
+            var row = new Grid { Height = 50, Margin = new Thickness(0, 0, 0, 8) };
+            row.Children.Add(new GlassSurface { CornerRadius = 16 });
+
+            var label = Ui.Label(profile.Name, 12.5, Palette.Primary, FontWeights.Medium);
+            label.Margin = new Thickness(14, 0, 0, 0);
+            label.VerticalAlignment = VerticalAlignment.Center;
+
+            var apply = new GlassButton
+            {
+                Text = "应用",
+                Height = 28,
+                Pad = 10,
+                TextSize = 11,
+                Variant = string.Equals(_settings.ActiveLayout, profile.Name, StringComparison.OrdinalIgnoreCase)
+                    ? GlassButtonVariant.Primary
+                    : GlassButtonVariant.Ghost,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 0, 62, 0),
+            };
+            apply.Click += (_, _) =>
+            {
+                _manager.ApplyLayout(profile.Name);
+                UpdateStatus("已应用布局：" + profile.Name);
+                RefreshFromSettings();
+            };
+
+            var delete = new GlassButton
+            {
+                Icon = IconKind.Close,
+                Width = 26,
+                Height = 26,
+                Pad = 4,
+                Variant = GlassButtonVariant.Ghost,
+                VerticalAlignment = VerticalAlignment.Center,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                Margin = new Thickness(0, 0, 10, 0),
+                ToolTip = "删除布局",
+            };
+            System.Windows.Automation.AutomationProperties.SetName(delete, "删除布局 " + profile.Name);
+            delete.Click += (_, _) =>
+            {
+                _manager.DeleteLayout(profile.Name);
+                UpdateStatus("已删除布局：" + profile.Name);
+                RefreshFromSettings();
+            };
+
+            row.Children.Add(label);
+            row.Children.Add(apply);
+            row.Children.Add(delete);
+            page.Children.Add(row);
+            _layoutButtons.Add((profile.Name, apply));
+        }
+
+        var behavior = _ui!.Section("拖动与贴边", "吸附只在离屏幕边或其他卡片 10px 以内时生效。");
+        page.Children.Add(behavior);
+
+        page.Children.Add(_ui.Toggle("拖动吸附", "靠近屏幕边或另一张卡片时自动对齐；拖动时按住 Alt 可临时关闭。",
+            _settings.SnapEnabled, value =>
+            {
+                _settings.SnapEnabled = value;
+            }));
+
+        page.Children.Add(_ui.Toggle("新卡片默认贴边半隐", "贴住屏幕边缘后只露出 16px，鼠标靠近再滑出。单张卡片可在自己的设置里覆盖。",
+            _settings.EdgePeekEnabled, value =>
+            {
+                _settings.EdgePeekEnabled = value;
+                _manager.ApplyAll();
+            }));
+
+        page.Children.Add(_ui.Buttons(
+            ("重置全部卡片位置", () =>
+            {
+                _manager.ResetWidgetPositions();
+                UpdateStatus("卡片已回到默认位置。");
+            }),
+            ("排布已保存的布局", () =>
+            {
+                if (_settings.Layouts.Count == 0)
+                {
+                    UpdateStatus("还没有保存过布局。");
+                    return;
+                }
+                _manager.ApplyLayout(_settings.Layouts[0].Name);
+                RefreshFromSettings();
+            })));
+
+        var note = Ui.Label("跨屏拖动会记住坐标和所在显示器；显示器拔插后卡片会自动拉回可视区域。", 10, Palette.Tertiary);
+        note.TextWrapping = TextWrapping.Wrap;
+        note.Margin = new Thickness(0, 16, 0, 0);
+        page.Children.Add(note);
+        return page;
+    }
+
     private StackPanel BuildLookPage()
     {
-        var page = NewPage("视觉搭配", "三套搭配的手感完全一致，只差反光强度与显现时机；换一套不会改动你调过的滑杆。");
+        var page = NewPage("视觉搭配", "三套搭配的手感完全一致，只差反光强度与显现时机；换一套不会改动你另存的预设。");
 
         var cards = new Grid();
         for (int i = 0; i < 3; i++)
@@ -342,11 +498,21 @@ public sealed class ControlCenterWindow : Window
         page.Children.Add(detailHint);
 
         var material = GlassLook.Create(_settings);
-        page.Children.Add(BuildSlider("blur", "模糊", 0, 1, material.Blur, v => v.ToString("0.00")));
-        page.Children.Add(BuildSlider("refraction", "折射", 0, 60, material.Refraction, v => v.ToString("0")));
-        page.Children.Add(BuildSlider("edge", "边沿", 4, 40, material.Edge, v => v.ToString("0")));
-        page.Children.Add(BuildSlider("highlight", "高光", 0, 1.2, material.Highlight, v => v.ToString("0.00")));
-        page.Children.Add(BuildSlider("dispersion", "色散", 0, 0.6, material.Dispersion, v => v.ToString("0.00")));
+        page.Children.Add(_ui!.Slider("blur", "模糊", 0, 1, material.Blur, v => v.ToString("0.00"), v => SetCustom("blur", v)));
+        page.Children.Add(_ui.Slider("refraction", "折射", 0, 60, material.Refraction, v => v.ToString("0"), v => SetCustom("refraction", v)));
+        page.Children.Add(_ui.Slider("edge", "边沿", 4, 40, material.Edge, v => v.ToString("0"), v => SetCustom("edge", v)));
+        page.Children.Add(_ui.Slider("highlight", "高光", 0, 1.2, material.Highlight, v => v.ToString("0.00"), v => SetCustom("highlight", v)));
+        page.Children.Add(_ui.Slider("dispersion", "色散", 0, 0.6, material.Dispersion, v => v.ToString("0.00"), v => SetCustom("dispersion", v)));
+        page.Children.Add(_ui.Slider("corner", "圆角", 12, 40, _settings.CornerRadius, v => v.ToString("0"), v =>
+        {
+            _settings.CornerRadius = v;
+            _manager.ApplyAll();
+        }));
+        page.Children.Add(_ui.Slider("shadow", "内侧投影", 0, 0.25, _settings.GlassShadow, v => v.ToString("0.00"), v =>
+        {
+            _settings.GlassShadow = v;
+            _manager.ApplyAppearance();
+        }));
 
         var tintTitle = Ui.Label("染色", 13, Palette.Primary, FontWeights.SemiBold);
         tintTitle.Margin = new Thickness(0, 14, 0, 6);
@@ -369,13 +535,28 @@ public sealed class ControlCenterWindow : Window
         }
         page.Children.Add(tints);
 
-        page.Children.Add(BuildToggleRow("夜间收敛高光", "19:00–07:00 自动把反光收 0.12，白天恢复；不重置其他参数。", _settings.ThemeFollow, value =>
-        {
-            _settings.ThemeFollow = value;
-            _store.SaveSoon();
-            _manager.ApplyAppearance();
-            UpdateStatus();
-        }));
+        page.Children.Add(_ui.Toggle("壁纸取色", "按卡片背后的画面自动给玻璃染一点环境色，比固定冷暖调更贴壁纸。",
+            _settings.WallpaperTint, value =>
+            {
+                _settings.WallpaperTint = value;
+                _manager.ApplyAppearance();
+            }));
+
+        page.Children.Add(_ui.Toggle("夜间收敛高光", "19:00–07:00 自动把反光收 0.12，白天恢复；不重置其他参数。",
+            _settings.ThemeFollow, value =>
+            {
+                _settings.ThemeFollow = value;
+                _manager.ApplyAppearance();
+            }));
+
+        page.Children.Add(_ui.Toggle("动态壁纸自适应", "背后画面持续变化时自动降帧、去掉色散，静止后恢复，避免视频壁纸把 CPU 吃满。",
+            _settings.AdaptiveGlass, value =>
+            {
+                _settings.AdaptiveGlass = value;
+                _manager.ApplyAll();
+            }));
+
+        BuildPresetSection(page);
 
         var note = Ui.Label("色散只在模糊低于 0.25 时可见；模糊越高，边沿的彩色错位越少。", 10, Palette.Tertiary);
         note.TextWrapping = TextWrapping.Wrap;
@@ -384,52 +565,9 @@ public sealed class ControlCenterWindow : Window
         return page;
     }
 
-    private Grid BuildSlider(string key, string label, double min, double max, double value, Func<double, string> format)
+    private void SetCustom(string key, double value)
     {
-        var panel = new Grid { Margin = new Thickness(0, 0, 0, 6) };
-        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(18) });
-        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(30) });
-
-        var name = Ui.Label(label, 11, Palette.Secondary);
-        var valueText = Ui.Label(format(value), 11, Palette.Primary, FontWeights.Medium);
-        valueText.HorizontalAlignment = HorizontalAlignment.Right;
-
-        var top = new Grid();
-        top.Children.Add(name);
-        top.Children.Add(valueText);
-
-        var slider = new GlassSlider
-        {
-            Minimum = min,
-            Maximum = max,
-            Value = Math.Clamp(value, min, max),
-            SmallChange = (max - min) / 100,
-            LargeChange = (max - min) / 10,
-            Height = 28,
-        };
-        System.Windows.Automation.AutomationProperties.SetName(slider, label);
-        slider.ValueChanged += (_, e) =>
-        {
-            valueText.Text = format(e.NewValue);
-            if (_syncing) return;
-            _settings.Custom = true;
-            ApplyCustomValue(key, e.NewValue);
-            _store.SaveSoon();
-            _manager.ApplyAppearance();
-            UpdateLookUi();
-        };
-
-        Grid.SetRow(top, 0);
-        Grid.SetRow(slider, 1);
-        panel.Children.Add(top);
-        panel.Children.Add(slider);
-        _sliders[key] = slider;
-        _sliderValues[key] = valueText;
-        return panel;
-    }
-
-    private void ApplyCustomValue(string key, double value)
-    {
+        _settings.Custom = true;
         switch (key)
         {
             case "blur": _settings.Blur = value; break;
@@ -438,141 +576,306 @@ public sealed class ControlCenterWindow : Window
             case "highlight": _settings.Highlight = value; break;
             case "dispersion": _settings.Dispersion = value; break;
         }
+        _manager.ApplyAppearance();
+        UpdateStyleSelection();
+    }
+
+    private void UpdateStyleSelection()
+    {
+        for (int i = 0; i < _presetCards.Count; i++)
+            _presetCards[i].Selected = !_settings.Custom && _settings.Style == i + 1;
     }
 
     private void ChooseStyle(int style)
     {
         _settings.Style = style;
         _settings.Custom = false;
+        _settings.ActivePreset = "";
         _store.SaveSoon();
         _manager.ApplyAppearance();
         SyncSliders();
-        UpdateLookUi();
+        UpdateStyleSelection();
         UpdateStatus();
     }
 
     private void ChooseTint(string tint)
     {
         _settings.Tint = tint;
+        _settings.WallpaperTint = false;
         _store.SaveSoon();
         _manager.ApplyAppearance();
-        UpdateLookUi();
+        foreach (var (key, button) in _tintButtons)
+            button.Variant = _settings.Tint == key ? GlassButtonVariant.Primary : GlassButtonVariant.Default;
+        UpdateStatus();
     }
 
     private void SyncSliders()
     {
+        if (_ui is null) return;
         var material = GlassLook.Preset(_settings.Style);
-        material.Tint = GlassLook.TintValue(_settings.Tint);
-        _syncing = true;
-        SetSlider("blur", material.Blur);
-        SetSlider("refraction", material.Refraction);
-        SetSlider("edge", material.Edge);
-        SetSlider("highlight", material.Highlight);
-        SetSlider("dispersion", material.Dispersion);
-        _syncing = false;
+        _ui.SetSlider("blur", material.Blur);
+        _ui.SetSlider("refraction", material.Refraction);
+        _ui.SetSlider("edge", material.Edge);
+        _ui.SetSlider("highlight", material.Highlight);
+        _ui.SetSlider("dispersion", material.Dispersion);
     }
 
-    private void SetSlider(string key, double value)
+    private void BuildPresetSection(StackPanel page)
     {
-        if (!_sliders.TryGetValue(key, out var slider)) return;
-        slider.Value = Math.Clamp(value, slider.Minimum, slider.Maximum);
-        if (_sliderValues.TryGetValue(key, out var text))
-            text.Text = key switch
+        var title = Ui.Label("我的材质预设", 13, Palette.Primary, FontWeights.SemiBold);
+        title.Margin = new Thickness(0, 20, 0, 2);
+        page.Children.Add(title);
+        var hint = Ui.Label("把当前滑杆存成命名预设，或导出成一段文本发给别人导入。", 10, Palette.Tertiary);
+        hint.TextWrapping = TextWrapping.Wrap;
+        hint.Margin = new Thickness(0, 0, 0, 8);
+        page.Children.Add(hint);
+
+        var nameRow = new Grid { Height = 36, Margin = new Thickness(0, 0, 0, 8) };
+        nameRow.Children.Add(new GlassSurface { CornerRadius = 18 });
+        var nameBox = new TextBox
+        {
+            Text = "我的预设",
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(14, 0, 8, 0),
+            FontSize = 12,
+            FontFamily = Ui.TextFont,
+            Foreground = Palette.Primary,
+            CaretBrush = Palette.Accent,
+            VerticalContentAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 76, 0),
+        };
+        var add = new GlassButton
+        {
+            Text = "保存",
+            Height = 28,
+            Pad = 10,
+            TextSize = 11,
+            Variant = GlassButtonVariant.Ghost,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 4, 0),
+        };
+        add.Click += (_, _) =>
+        {
+            SavePreset(nameBox.Text);
+            RefreshFromSettings();
+        };
+        nameRow.Children.Add(nameBox);
+        nameRow.Children.Add(add);
+        page.Children.Add(nameRow);
+
+        foreach (var preset in _settings.Presets)
+        {
+            var row = new Grid { Height = 42, Margin = new Thickness(0, 0, 0, 6) };
+            row.Children.Add(new GlassSurface { CornerRadius = 14 });
+            var label = Ui.Label(preset.Name, 12, Palette.Primary);
+            label.Margin = new Thickness(14, 0, 0, 0);
+            label.VerticalAlignment = VerticalAlignment.Center;
+            var apply = new GlassButton
             {
-                "blur" => value.ToString("0.00"),
-                "highlight" => value.ToString("0.00"),
-                "dispersion" => value.ToString("0.00"),
-                _ => value.ToString("0"),
+                Text = "应用",
+                Height = 26,
+                Pad = 10,
+                TextSize = 10.5,
+                Variant = GlassButtonVariant.Ghost,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 62, 0),
             };
+            apply.Click += (_, _) =>
+            {
+                ApplyPreset(preset);
+                RefreshFromSettings();
+            };
+            var remove = new GlassButton
+            {
+                Icon = IconKind.Close,
+                Width = 24,
+                Height = 24,
+                Pad = 4,
+                Variant = GlassButtonVariant.Ghost,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 8, 0),
+            };
+            remove.Click += (_, _) =>
+            {
+                _settings.Presets.Remove(preset);
+                _store.SaveSoon();
+                RefreshFromSettings();
+            };
+            row.Children.Add(label);
+            row.Children.Add(apply);
+            row.Children.Add(remove);
+            page.Children.Add(row);
+        }
+
+        var share = new TextBox
+        {
+            Height = 62,
+            Margin = new Thickness(0),
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(10, 6, 10, 6),
+            TextWrapping = TextWrapping.Wrap,
+            AcceptsReturn = true,
+            FontSize = 10.5,
+            FontFamily = Ui.TextFont,
+            Foreground = Palette.Secondary,
+            CaretBrush = Palette.Accent,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            Text = "在这里粘贴一段预设文本，然后点「导入」。",
+        };
+        var shareBox = new Grid { Height = 62, Margin = new Thickness(0, 6, 0, 6) };
+        shareBox.Children.Add(new GlassSurface { CornerRadius = 14 });
+        shareBox.Children.Add(share);
+        page.Children.Add(shareBox);
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 0) };
+        var export = new GlassButton { Text = "导出当前", Height = 30, Pad = 12, TextSize = 11, Variant = GlassButtonVariant.Ghost };
+        export.Click += (_, _) =>
+        {
+            share.Text = PresetCodec.Export(_settings);
+            try { Clipboard.SetText(share.Text); } catch { }
+            UpdateStatus("预设文本已复制到剪贴板。");
+        };
+        var import = new GlassButton
+        {
+            Text = "导入文本",
+            Height = 30,
+            Pad = 12,
+            TextSize = 11,
+            Variant = GlassButtonVariant.Ghost,
+            Margin = new Thickness(8, 0, 0, 0),
+        };
+        import.Click += (_, _) =>
+        {
+            if (!PresetCodec.TryImport(share.Text, _settings, out string message))
+            {
+                UpdateStatus(message);
+                return;
+            }
+            _store.SaveSoon();
+            _manager.ApplyAppearance();
+            RefreshFromSettings();
+            UpdateStatus(message);
+        };
+        buttons.Children.Add(export);
+        buttons.Children.Add(import);
+        page.Children.Add(buttons);
     }
 
-    private void UpdateLookUi()
+    private void SavePreset(string name)
     {
-        for (int i = 0; i < _presetCards.Count; i++)
-            _presetCards[i].Selected = !_settings.Custom && _settings.Style == i + 1;
+        name = name.Trim();
+        if (name.Length == 0) return;
+        var preset = PresetCodec.Capture(name, _settings);
+        _settings.Presets.RemoveAll(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        _settings.Presets.Insert(0, preset);
+        if (_settings.Presets.Count > 24) _settings.Presets.RemoveRange(24, _settings.Presets.Count - 24);
+        _settings.ActivePreset = name;
+        _store.SaveSoon();
+        UpdateStatus("预设已保存：" + name);
+    }
 
-        foreach (var (tint, button) in _tintButtons)
-            button.Variant = _settings.Tint == tint ? GlassButtonVariant.Primary : GlassButtonVariant.Default;
-        UpdateStatus();
+    private void ApplyPreset(MaterialPreset preset)
+    {
+        PresetCodec.Apply(preset, _settings);
+        _settings.ActivePreset = preset.Name;
+        _store.SaveSoon();
+        _manager.ApplyAppearance();
+        UpdateStatus("已应用预设：" + preset.Name);
     }
 
     private StackPanel BuildGeneralPage()
     {
-        var page = NewPage("通用", "这里放行为类开关。所有改动即时生效并写入本地配置。");
+        var page = NewPage("通用", "行为类开关与维护操作，改动即时生效并写入本地配置。");
 
-        page.Children.Add(BuildToggleRow("始终置顶", "让卡片浮在所有窗口上方，方便随时看时间与占用。", _settings.Topmost, value =>
+        page.Children.Add(_ui!.Toggle("始终置顶", "让卡片浮在所有窗口上方，方便随时看时间与占用。", _settings.Topmost, value =>
         {
             _settings.Topmost = value;
-            _store.SaveSoon();
             _manager.ApplyAll();
         }));
 
-        page.Children.Add(BuildToggleRow("开机自启", "登录 Windows 后自动启动 Liquid Widget（写入当前用户启动项）。", _settings.RunAtStartup, value =>
+        page.Children.Add(_ui.Toggle("开机自启", "登录 Windows 后自动启动 Liquid Widget（写入当前用户启动项）。", _settings.RunAtStartup, value =>
         {
             bool ok = Native.SetAutoStart(value);
             _settings.RunAtStartup = value && ok;
-            _store.SaveSoon();
             if (!ok) UpdateStatus("无法写入启动项，请检查权限。");
         }));
 
-        page.Children.Add(BuildToggleRow("全局快捷键", $"{App.HotKeyText} 快速显示/隐藏全部卡片，不改变各组件的启用状态。", _settings.HotkeyEnabled, value =>
+        page.Children.Add(_ui.Toggle("全局快捷键", $"{App.HotKeyText} 快速显示/隐藏全部卡片，不改变各组件的启用状态。", _settings.HotkeyEnabled, value =>
         {
             _settings.HotkeyEnabled = value;
-            _store.SaveSoon();
             App.SetHotKeyEnabled(value);
             UpdateStatus(value ? $"快捷键已启用：{App.HotKeyText}" : "快捷键已关闭");
         }));
 
-        page.Children.Add(BuildToggleRow("排除出屏幕捕获", "真实折射的前提：窗口从截图/录屏里挖掉。关闭后卡片改用不透明外观，截图可见。", _settings.ExcludeFromCapture, value =>
+        page.Children.Add(_ui.Toggle("每张卡片独立快捷键", "Ctrl+Alt+1…9、Ctrl+Alt+0 依次显示/隐藏对应卡片（按小组件页的顺序）。", _settings.PerCardHotkeys, value =>
+        {
+            _settings.PerCardHotkeys = value;
+            _manager.ApplyAll();
+        }));
+
+        page.Children.Add(_ui.Toggle("排除出屏幕捕获", "真实折射的前提：窗口从截图/录屏里挖掉。关闭后卡片改用不透明外观，截图可见。", _settings.ExcludeFromCapture, value =>
         {
             _settings.ExcludeFromCapture = value;
-            _store.SaveSoon();
             _manager.ApplyAll();
-            UpdateStatus();
         }));
 
-        page.Children.Add(BuildToggleRow("全屏自动隐藏", "前台是全屏视频/游戏时自动收起卡片，退出全屏后恢复。", _settings.AutoHideFullscreen, value =>
+        page.Children.Add(_ui.Toggle("全屏自动隐藏", "前台是全屏视频/游戏时自动收起卡片，退出全屏后恢复。", _settings.AutoHideFullscreen, value =>
         {
             _settings.AutoHideFullscreen = value;
-            _store.SaveSoon();
-            UpdateStatus(value ? "全屏时将自动收起卡片" : "已关闭全屏自动隐藏");
         }));
 
-        var cityTitle = Ui.Label("天气城市", 13, Palette.Primary, FontWeights.SemiBold);
-        cityTitle.Margin = new Thickness(0, 18, 0, 2);
-        page.Children.Add(cityTitle);
-        var cityHint = Ui.Label("输入城市名后按回车或点保存，用 Open-Meteo 免密钥接口取数。", 10, Palette.Tertiary);
-        cityHint.TextWrapping = TextWrapping.Wrap;
-        cityHint.Margin = new Thickness(0, 0, 0, 8);
-        page.Children.Add(cityHint);
-        page.Children.Add(BuildCityRow());
-        page.Children.Add(BuildPomodoroSection());
+        page.Children.Add(_ui.Toggle("点击穿透", "卡片只做展示，鼠标点击直接落到下面的窗口。打开后右键菜单也会暂时失效。", _settings.ClickThrough, value =>
+        {
+            _settings.ClickThrough = value;
+            _manager.ApplyAll();
+        }));
 
-        var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 18, 0, 0) };
-        var reset = new GlassButton { Text = "复位卡片位置", Height = 34 };
-        reset.Click += (_, _) =>
+        page.Children.Add(_ui.Toggle("玻璃通知", "番茄钟、计时器结束时在右下角弹一张玻璃提示。", _settings.NotifyEnabled, value =>
         {
-            _manager.ResetWidgetPositions();
-            UpdateStatus("卡片已回到默认位置。");
-        };
-        var folder = new GlassButton
-        {
-            Text = "打开配置目录",
-            Icon = IconKind.Folder,
-            Height = 34,
-            Margin = new Thickness(10, 0, 0, 0),
-            Variant = GlassButtonVariant.Ghost,
-        };
-        folder.Click += (_, _) =>
-        {
-            try { Process.Start(new ProcessStartInfo("explorer.exe", SettingsStore.FolderPath) { UseShellExecute = true }); }
-            catch { }
-        };
-        actions.Children.Add(reset);
-        actions.Children.Add(folder);
-        page.Children.Add(actions);
+            _settings.NotifyEnabled = value;
+        }));
 
-        var updateRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 8, 0, 0) };
+        return page;
+    }
+
+    /// <summary>维护页：渲染后端、更新、配置与退出。和「通用」分开，避免一页塞十几行要滚三屏。</summary>
+    private StackPanel BuildMaintenancePage()
+    {
+        var page = NewPage("维护", "渲染后端、更新与配置都在这里。改动即时写入本地配置。");
+
+        var gpuTitle = Ui.Label("渲染后端", 13, Palette.Primary, FontWeights.SemiBold);
+        gpuTitle.Margin = new Thickness(0, 0, 0, 2);
+        page.Children.Add(gpuTitle);
+
+        var gpuLine = Ui.Label(GpuInfo.Describe(), 10, Palette.Tertiary);
+        gpuLine.TextWrapping = TextWrapping.Wrap;
+        gpuLine.Margin = new Thickness(0, 0, 0, 8);
+        page.Children.Add(gpuLine);
+
+        page.Children.Add(_ui!.Toggle("硬件加速", "默认开启：界面合成、模糊与缩放交给 GPU（WPF D3D 管线）。关掉后强制软件渲染，适合远程桌面、虚拟机或显卡驱动异常的机器；改动需重启生效。",
+            _settings.HardwareAcceleration, value =>
+            {
+                _settings.HardwareAcceleration = value;
+                GpuInfo.SetEnabled(value, applyToProcess: false);
+                UpdateStatus(value
+                    ? "硬件加速已开启，重启后应用。"
+                    : "硬件加速已关闭，重启后改用软件渲染。");
+            }));
+
+        page.Children.Add(_ui.Buttons(("立即重启应用", () => App.Restart())));
+        page.Children.Add(_ui.Note("说明：玻璃的逐像素折射公式由 CPU 合成（金色哈希锁定的就是这条路径），硬件加速负责 WPF 的画面合成与上屏。软件渲染模式下卡片会自动降帧，避免占满一个核。"));
+
+        page.Children.Add(_ui.Toggle("启动时检查更新", "打开控制中心时静默向 GitHub 查询一次正式版更新。", _settings.AutoCheckUpdate, value =>
+        {
+            _settings.AutoCheckUpdate = value;
+        }));
+
+        var updateRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
         _updateButton = new GlassButton { Text = "检查更新", Height = 34 };
         _updateButton.Click += async (_, _) => await HandleUpdateClickAsync();
         var exportButton = new GlassButton
@@ -596,10 +899,39 @@ public sealed class ControlCenterWindow : Window
         updateRow.Children.Add(importButton);
         page.Children.Add(updateRow);
 
-        _updateStatus = Ui.Label("从 GitHub 检查正式版更新", 10, Palette.Tertiary);
+        _updateStatus = Ui.Label("从 GitHub 检查正式版更新，可直接下载安装。", 10, Palette.Tertiary);
         _updateStatus.TextWrapping = TextWrapping.Wrap;
         _updateStatus.Margin = new Thickness(0, 6, 0, 0);
         page.Children.Add(_updateStatus);
+
+        _updateLog = new TextBox
+        {
+            Height = 0,
+            Visibility = Visibility.Collapsed,
+            IsReadOnly = true,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Foreground = Palette.Tertiary,
+            FontSize = 10,
+            TextWrapping = TextWrapping.Wrap,
+        };
+        page.Children.Add(_updateLog);
+
+        var folder = new GlassButton
+        {
+            Text = "打开配置目录",
+            Icon = IconKind.Folder,
+            Height = 34,
+            Margin = new Thickness(0, 12, 0, 0),
+            Variant = GlassButtonVariant.Ghost,
+            HorizontalAlignment = HorizontalAlignment.Left,
+        };
+        folder.Click += (_, _) =>
+        {
+            try { Process.Start(new ProcessStartInfo("explorer.exe", SettingsStore.FolderPath) { UseShellExecute = true }); }
+            catch { }
+        };
+        page.Children.Add(folder);
 
         var exit = new GlassButton
         {
@@ -619,183 +951,30 @@ public sealed class ControlCenterWindow : Window
         return page;
     }
 
-    private Grid BuildToggleRow(string title, string description, bool value, Action<bool> setter)
+    private async Task SilentUpdateCheckAsync()
     {
-        var row = new Grid { Height = 62, Margin = new Thickness(0, 0, 0, 10) };
-        row.Children.Add(new GlassSurface { CornerRadius = 18 });
-
-        var inner = new Grid { Margin = new Thickness(16, 10, 14, 10) };
-        inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        inner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        text.Children.Add(Ui.Label(title, 12.5, Palette.Primary, FontWeights.Medium));
-        var desc = Ui.Label(description, 10, Palette.Tertiary);
-        desc.TextWrapping = TextWrapping.Wrap;
-        desc.Margin = new Thickness(0, 2, 10, 0);
-        text.Children.Add(desc);
-
-        var toggle = new GlassToggle { IsChecked = value, VerticalAlignment = VerticalAlignment.Center };
-        System.Windows.Automation.AutomationProperties.SetName(toggle, title);
-        toggle.Checked += (_, _) => { if (!_syncing) setter(true); };
-        toggle.Unchecked += (_, _) => { if (!_syncing) setter(false); };
-
-        Grid.SetColumn(text, 0);
-        Grid.SetColumn(toggle, 1);
-        inner.Children.Add(text);
-        inner.Children.Add(toggle);
-        row.Children.Add(inner);
-        return row;
-    }
-
-    private Grid BuildCityRow()
-    {
-        var row = new Grid { Height = 38 };
-        row.Children.Add(new GlassSurface { CornerRadius = 19 });
-
-        var box = new TextBox
-        {
-            Text = string.IsNullOrWhiteSpace(_settings.City) ? "北京" : _settings.City,
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(14, 0, 8, 0),
-            FontSize = 12.5,
-            FontFamily = Ui.TextFont,
-            Foreground = Palette.Primary,
-            CaretBrush = Palette.Accent,
-            SelectionBrush = Palette.Accent,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 84, 0),
-        };
-        System.Windows.Automation.AutomationProperties.SetName(box, "天气城市");
-
-        var save = new GlassButton
-        {
-            Text = "保存",
-            Height = 30,
-            Pad = 12,
-            Variant = GlassButtonVariant.Ghost,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 4, 0),
-        };
-        save.Click += (_, _) =>
-        {
-            _manager.SetCity(box.Text);
-            UpdateStatus("天气城市已更新。");
-        };
-        box.KeyDown += (_, e) =>
-        {
-            if (e.Key != Key.Enter) return;
-            _manager.SetCity(box.Text);
-            UpdateStatus("天气城市已更新。");
-            e.Handled = true;
-        };
-
-        row.Children.Add(box);
-        row.Children.Add(save);
-        return row;
-    }
-
-    public void RefreshFromSettings()
-    {
-        BuildPages();
-        ShowPage(_tabs.SelectedIndex);
-        UpdateLookUi();
-        UpdateStatus();
-        if (IsLoaded) _chrome.Activate(_settings);
-    }
-
-    public void ApplyAppearance()
-    {
-        _chrome.Glass.Material = GlassLook.Create(_settings);
-        UpdateStatus();
-    }
-
-    private StackPanel BuildPomodoroSection()
-    {
-        var panel = new StackPanel();
-        var title = Ui.Label("番茄钟时长", 13, Palette.Primary, FontWeights.SemiBold);
-        title.Margin = new Thickness(0, 18, 0, 2);
-        var hint = Ui.Label("专注与休息的分钟数，改动会通知已打开的番茄钟卡片。", 10, Palette.Tertiary);
-        hint.TextWrapping = TextWrapping.Wrap;
-        hint.Margin = new Thickness(0, 0, 0, 8);
-        panel.Children.Add(title);
-        panel.Children.Add(hint);
-
-        panel.Children.Add(BuildNumberSlider("专注", 5, 90, _settings.PomodoroFocus, value =>
-        {
-            _settings.PomodoroFocus = value;
-            _store.SaveSoon();
-            _manager.ApplyPomodoroSettings();
-        }));
-        panel.Children.Add(BuildNumberSlider("休息", 1, 30, _settings.PomodoroBreak, value =>
-        {
-            _settings.PomodoroBreak = value;
-            _store.SaveSoon();
-            _manager.ApplyPomodoroSettings();
-        }));
-
-        panel.Children.Add(BuildToggleRow("自动开始下一轮", "专注结束自动进入休息，休息结束自动开始专注。", _settings.PomodoroAutoStart, value =>
-        {
-            _settings.PomodoroAutoStart = value;
-            _store.SaveSoon();
-            _manager.ApplyPomodoroSettings();
-        }));
-        return panel;
-    }
-
-    private Grid BuildNumberSlider(string label, int min, int max, int value, Action<int> setter)
-    {
-        var panel = new Grid { Margin = new Thickness(0, 0, 0, 6) };
-        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(18) });
-        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(28) });
-
-        var name = Ui.Label(label, 11, Palette.Secondary);
-        var valueText = Ui.Label($"{value} 分钟", 11, Palette.Primary, FontWeights.Medium);
-        valueText.HorizontalAlignment = HorizontalAlignment.Right;
-
-        var top = new Grid();
-        top.Children.Add(name);
-        top.Children.Add(valueText);
-
-        var slider = new GlassSlider
-        {
-            Minimum = min,
-            Maximum = max,
-            Value = value,
-            SmallChange = 1,
-            LargeChange = 5,
-            Height = 28,
-        };
-        System.Windows.Automation.AutomationProperties.SetName(slider, label + "时长");
-        slider.ValueChanged += (_, e) =>
-        {
-            int minutes = (int)Math.Round(e.NewValue);
-            valueText.Text = $"{minutes} 分钟";
-            if (_syncing) return;
-            setter(minutes);
-        };
-
-        Grid.SetRow(top, 0);
-        Grid.SetRow(slider, 1);
-        panel.Children.Add(top);
-        panel.Children.Add(slider);
-        return panel;
+        var latest = await _updateService.GetLatestAsync();
+        if (latest is null) return;
+        _latest = latest;
+        if (!UpdateService.IsNewer(Program.VersionText, latest.Tag)) return;
+        if (string.Equals(_settings.SkippedVersion, latest.Tag, StringComparison.OrdinalIgnoreCase)) return;
+        if (_updateButton is null || _updateStatus is null) return;
+        _updateStatus.Text = $"发现新版本 {latest.Tag}（当前 {Program.VersionText}），点「下载并安装」升级。";
+        _updateButton.Text = "下载并安装";
     }
 
     private async Task HandleUpdateClickAsync()
     {
-        if (_latestUrl is not null)
+        if (_updateButton is null || _updateStatus is null) return;
+
+        if (_latest is { } ready && UpdateService.IsNewer(Program.VersionText, ready.Tag))
         {
-            OpenUrl(_latestUrl);
+            await DownloadAndInstallAsync(ready);
             return;
         }
 
-        if (_updateButton is null || _updateStatus is null) return;
         _updateButton.IsEnabled = false;
         _updateStatus.Text = "正在检查更新…";
-
         var latest = await _updateService.GetLatestAsync();
         _updateButton.IsEnabled = true;
         if (latest is null)
@@ -804,18 +983,77 @@ public sealed class ControlCenterWindow : Window
             return;
         }
 
-        var (tag, url) = latest.Value;
-        if (UpdateService.IsNewer(Program.VersionText, tag))
-        {
-            _latestTag = tag;
-            _latestUrl = url;
-            _updateStatus.Text = $"发现 {tag}（当前 {Program.VersionText}），点击「下载更新」打开 Release。";
-            _updateButton.Text = "下载更新";
-        }
-        else
+        _latest = latest;
+        if (!UpdateService.IsNewer(Program.VersionText, latest.Tag))
         {
             _updateStatus.Text = $"已是最新版本（{Program.VersionText}）。";
+            _updateButton.Text = "检查更新";
+            return;
         }
+
+        _updateStatus.Text = $"发现 {latest.Tag}（当前 {Program.VersionText}）。";
+        _updateButton.Text = "下载并安装";
+    }
+
+    private async Task DownloadAndInstallAsync(UpdateInfo info)
+    {
+        if (_updateButton is null || _updateStatus is null) return;
+        var asset = info.PickAsset(Environment.Is64BitOperatingSystem);
+        if (asset is null)
+        {
+            _updateStatus.Text = "这个版本没有可直接安装的 Windows 资产，已打开 Release 页面。";
+            OpenUrl(info.Url);
+            return;
+        }
+
+        _updateButton.IsEnabled = false;
+        var progress = new Progress<double>(value => _updateStatus!.Text = $"正在下载 {asset.Name}… {value * 100:0}%");
+        string path;
+        try
+        {
+            path = await _updateService.DownloadAsync(asset, progress);
+        }
+        catch
+        {
+            _updateButton.IsEnabled = true;
+            _updateStatus.Text = "下载失败，请检查网络后重试。";
+            return;
+        }
+
+        _updateStatus.Text = "下载完成，正在退出并安装…";
+        try
+        {
+            UpdateService.LaunchInstaller(path);
+            App.RequestExit();
+        }
+        catch (Exception ex)
+        {
+            _updateButton.IsEnabled = true;
+            _updateStatus.Text = "启动安装失败：" + ex.Message;
+        }
+    }
+
+    public void RefreshFromSettings()
+    {
+        BuildPages();
+        ShowPage(_tabs.SelectedIndex);
+        UpdateStatus();
+        if (IsLoaded) _chrome.Activate(_settings);
+    }
+
+    public void ApplyAppearance()
+    {
+        _chrome.Glass.Material = GlassLook.Create(_settings);
+        _chrome.SetCornerRadius(_settings.CornerRadius);
+        UpdateStatus();
+    }
+
+    public void PauseCapture() => _chrome.Glass.IsActive = false;
+
+    public void ResumeCapture()
+    {
+        if (!_settings.ExcludeFromCapture) return;
+        _chrome.Activate(_settings);
     }
 
     private void ExportSettings()
@@ -898,13 +1136,13 @@ public sealed class ControlCenterWindow : Window
     {
         base.OnActivated(e);
         // 交互时 1.25fps 的玻璃刷新；失去焦点后降到 0.25fps，把 CPU 让给前台程序。
-        _chrome.Glass.IdleIntervalMs = 800;
+        _chrome.Glass.IdleIntervalMs = GpuInfo.Active ? 800 : 1600;
         _chrome.Glass.RequestRedraw();
     }
 
     protected override void OnDeactivated(EventArgs e)
     {
         base.OnDeactivated(e);
-        _chrome.Glass.IdleIntervalMs = 4000;
+        _chrome.Glass.IdleIntervalMs = GpuInfo.Active ? 4000 : 8000;
     }
 }

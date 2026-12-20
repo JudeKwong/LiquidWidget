@@ -60,12 +60,14 @@ internal sealed class App : Application
         _store = new SettingsStore();
         var settings = _store.Load();
         if (string.IsNullOrWhiteSpace(settings.City)) settings.City = "北京";
-
+        GlassMenuWindow.Settings = settings;
+        GlassTextMenu.Install();
         _manager = new WidgetManager(settings, _store);
         _tray = new TrayIcon(_manager);
         _manager.RestoreVisible();
         ApplyHotKey(settings.HotkeyEnabled);
         SessionEnding += (_, _) => _store?.Flush();
+        SubscribeSessionEvents();
 
         if (settings.FirstRun)
         {
@@ -162,8 +164,91 @@ internal sealed class App : Application
 
         // 自检一定要带上控制中心，便于核对排版。
         _manager?.ShowControlCenter();
+        Console.WriteLine($"render: {Core.GpuInfo.Describe()} · 硬件加速={(Core.GpuInfo.Active ? "开" : "关")}");
+        if (Array.Exists(_args, a => a.Equals("--tray", StringComparison.OrdinalIgnoreCase)))
+            Dispatcher.BeginInvoke(new Action(() => _tray?.OpenMenuForTest()));
 
-        var timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(3) };
+        // --overlap：把控制中心压到时钟卡片上，验证"下层玻璃补回背景"的补丁确实生效。
+        if (Array.Exists(_args, a => a.Equals("--overlap", StringComparison.OrdinalIgnoreCase)) && _manager is not null)
+        {
+            var overlapTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
+            overlapTimer.Tick += (_, _) =>
+            {
+                overlapTimer.Stop();
+                if (!_manager.Windows.TryGetValue(Core.WidgetId.Clock, out var card)) return;
+                foreach (Window open in Windows)
+                {
+                    if (open is not Shell.ControlCenterWindow center) continue;
+                    center.Left = card.Left + 40;
+                    center.Top = card.Top + 30;
+                }
+            };
+            overlapTimer.Start();
+        }
+        // 右键菜单自检：确认菜单项模型能组装；带 --menu 时真的弹一个供截图核对玻璃与圆角。
+        try
+        {
+            var items = new System.Collections.Generic.List<Shell.GlassMenuItem>
+            {
+                Shell.GlassMenuItem.Item("自检项", () => { }),
+                Shell.GlassMenuItem.Separator(),
+                Shell.GlassMenuItem.Sub("子菜单", Shell.GlassMenuItem.Item("子项", () => { })),
+            };
+            Console.WriteLine("menu items: " + items.Count);
+            if (Array.Exists(_args, a => a.Equals("--menu", StringComparison.OrdinalIgnoreCase)))
+            {
+                var area = Core.Native.PrimaryMonitor().Work;
+                var point = new Point(area.Left + area.Width / 2, area.Top + area.Height / 2);
+                Dispatcher.BeginInvoke(new Action(() => Shell.GlassMenuWindow.ShowWithSubmenu(items, point, 2)));
+            }
+        }
+        catch (Exception ex)
+        {
+            Console.WriteLine("menu failed: " + ex.Message);
+        }
+
+        // --cards：把全部卡片都打开一次，验证 18 张卡片的构造与排版。
+        // 设置窗口同时开几十块玻璃会拖慢自检，用 --only <卡片名> 逐张看。
+        bool withCards = Array.Exists(_args, a => a.Equals("--cards", StringComparison.OrdinalIgnoreCase));
+        // --only 天气：只打开一张卡片与它的设置窗口，逐张核对排版（避免同时开几十块玻璃）。
+        int onlyIndex = Array.FindIndex(_args, a => a.Equals("--only", StringComparison.OrdinalIgnoreCase));
+        if (onlyIndex >= 0 && onlyIndex + 1 < _args.Length && _manager is not null)
+        {
+            string name = _args[onlyIndex + 1];
+            foreach (var id in Shell.WidgetInfo.Order)
+            {
+                if (!string.Equals(Shell.WidgetInfo.Name(id), name, StringComparison.OrdinalIgnoreCase)) continue;
+                var window = _manager.EnsureWindow(id);
+                window.Show();
+                window.OpenSettings();
+                break;
+            }
+        }
+
+        if (withCards && _manager is not null)
+        {
+            var cardsTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+            cardsTimer.Tick += (_, _) =>
+            {
+                cardsTimer.Stop();
+                foreach (var id in Shell.WidgetInfo.Order)
+                {
+                    try
+                    {
+                        var window = _manager.EnsureWindow(id);
+                        window.Show();
+                    }
+                    catch (Exception ex)
+                    {
+                        Console.WriteLine($"card {id} failed: {ex.Message}");
+                    }
+                }
+            };
+            cardsTimer.Start();
+        }
+
+        // 高优先级：同时开着十几块玻璃时，Background 级定时器会被渲染队列饿死。
+        var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(withCards ? 7 : 3) };
         timer.Tick += (_, _) =>
         {
             timer.Stop();
@@ -171,6 +256,7 @@ internal sealed class App : Application
             {
                 var path = Diagnostics.UiDump.WriteAll(folder);
                 Console.WriteLine("ui dump: " + path);
+                Console.WriteLine($"backdrop patches: {Shell.GlassChrome.PatchCount}");
             }
             catch (Exception ex)
             {
@@ -230,6 +316,7 @@ internal sealed class App : Application
     {
         // 先让窗口收尾（便签会在这里提交未落盘的文本），再写设置。
         try { _manager?.Shutdown(); } catch { }
+        try { GlassMenuWindow.Shutdown(); } catch { }
         try { _store?.Flush(); } catch { }
         try { _tray?.Dispose(); } catch { }
         try { _showSignal?.Dispose(); } catch { }
@@ -273,6 +360,67 @@ internal sealed class App : Application
         {
             LogError(new InvalidOperationException("全局快捷键注册失败（候选组合均被占用）"));
         }
+    }
+
+    /// <summary>锁屏、休眠时停掉抓屏，回来再恢复；避免对着黑屏做合成。</summary>
+    private void SubscribeSessionEvents()
+    {
+        try
+        {
+            Microsoft.Win32.SystemEvents.SessionSwitch += (_, e) =>
+            {
+                if (e.Reason is Microsoft.Win32.SessionSwitchReason.SessionLock
+                    or Microsoft.Win32.SessionSwitchReason.SessionLogoff
+                    or Microsoft.Win32.SessionSwitchReason.ConsoleDisconnect)
+                    Dispatcher.BeginInvoke(() => _manager?.SuspendCapture());
+                else
+                    Dispatcher.BeginInvoke(() => _manager?.ResumeCapture());
+            };
+            Microsoft.Win32.SystemEvents.PowerModeChanged += (_, e) =>
+            {
+                if (e.Mode == Microsoft.Win32.PowerModes.Suspend) Dispatcher.BeginInvoke(() => _manager?.SuspendCapture());
+                else if (e.Mode == Microsoft.Win32.PowerModes.Resume) Dispatcher.BeginInvoke(() => _manager?.ResumeCapture());
+            };
+        }
+        catch
+        {
+            // 某些精简系统没有会话事件，忽略即可。
+        }
+    }
+
+    /// <summary>窗口之外也能发一条玻璃通知（计时器、番茄钟、更新）。</summary>
+    public static void Notify(string title, string text)
+    {
+        if (Current is App app) app._manager?.Notify(title, text);
+    }
+
+    /// <summary>换渲染后端必须重启：先退出，再等 2 秒启动新实例（避免撞上单实例互斥）。</summary>
+    public static void Restart()
+    {
+        try
+        {
+            var exe = Environment.ProcessPath;
+            if (!string.IsNullOrEmpty(exe))
+            {
+                var script = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "LiquidWidget-restart.cmd");
+                System.IO.File.WriteAllText(script, string.Join("\r\n",
+                    "@echo off",
+                    "timeout /t 2 /nobreak > nul",
+                    "start \"\" \"" + exe + "\"",
+                    "del \"%~f0\""));
+                System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("cmd.exe", "/c \"" + script + "\"")
+                {
+                    UseShellExecute = false,
+                    CreateNoWindow = true,
+                    WindowStyle = System.Diagnostics.ProcessWindowStyle.Hidden,
+                });
+            }
+        }
+        catch
+        {
+            // 启动脚本失败时仍然退出，用户可以手动再打开。
+        }
+        RequestExit();
     }
 
     private static void LogError(Exception? exception)

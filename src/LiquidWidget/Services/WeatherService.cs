@@ -27,7 +27,10 @@ public sealed record WeatherResult(
     int Aqi = 0,
     string AqiLabel = "",
     double PrecipProbability = 0,
-    double UvIndex = 0);
+    double UvIndex = 0,
+    double[]? HourPrecip = null,
+    string Sunrise = "",
+    string Sunset = "");
 
 /// <summary>
 /// Open-Meteo（免密钥）天气：城市名先地理编码，再取当前/今日/未来几小时的温度与天气码。
@@ -68,8 +71,8 @@ public sealed class WeatherService
                   + $"?latitude={lat.ToString("0.####", CultureInfo.InvariantCulture)}"
                   + $"&longitude={lon.ToString("0.####", CultureInfo.InvariantCulture)}"
                   + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m"
-                  + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max"
-                  + "&hourly=temperature_2m,weather_code"
+                   + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset"
+                   + "&hourly=temperature_2m,weather_code,precipitation_probability"
                   + "&timezone=auto&forecast_days=2&wind_speed_unit=kmh";
 
         using var response = await Client.GetAsync(url, token).ConfigureAwait(false);
@@ -88,12 +91,15 @@ public sealed class WeatherService
         bool isDay = GetDouble(current, "is_day") > 0.5;
 
         double high = temperature, low = temperature, precip = 0, uv = 0;
+        string sunrise = "", sunset = "";
         if (root.TryGetProperty("daily", out var daily))
         {
             high = FirstDouble(daily, "temperature_2m_max", high);
             low = FirstDouble(daily, "temperature_2m_min", low);
             precip = FirstDouble(daily, "precipitation_probability_max", 0);
             uv = FirstDouble(daily, "uv_index_max", 0);
+            sunrise = FirstString(daily, "sunrise");
+            sunset = FirstString(daily, "sunset");
         }
 
         var (aqi, aqiLabel) = await FetchAqiAsync(lat, lon, token).ConfigureAwait(false);
@@ -101,6 +107,7 @@ public sealed class WeatherService
         var hours = new List<double>();
         var hourCodes = new List<int>();
         var hourTimes = new List<string>();
+        var hourPrecip = new List<double>();
         if (root.TryGetProperty("hourly", out var hourly)
             && hourly.TryGetProperty("time", out var times)
             && hourly.TryGetProperty("temperature_2m", out var temps)
@@ -121,6 +128,9 @@ public sealed class WeatherService
             {
                 hours.Add(temps[i].GetDouble());
                 hourCodes.Add((int)codes[i].GetDouble());
+                hourPrecip.Add(hourly.TryGetProperty("precipitation_probability", out var precipArray) && i < precipArray.GetArrayLength()
+                    ? precipArray[i].GetDouble()
+                    : 0);
                 var text = times[i].GetString() ?? "";
                 hourTimes.Add(DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
                     ? at.ToString("HH时", CultureInfo.InvariantCulture)
@@ -132,7 +142,10 @@ public sealed class WeatherService
             temperature, apparent, high, low, humidity, wind, code, isDay,
             lat, lon, label,
             hours.ToArray(), hourCodes.ToArray(), hourTimes.ToArray(),
-            aqi, aqiLabel, precip, uv);
+            aqi, aqiLabel, precip, uv,
+            hourPrecip.ToArray(),
+            ShortTime(sunrise),
+            ShortTime(sunset));
     }
 
     private static async Task<(int Aqi, string Label)> FetchAqiAsync(double lat, double lon, CancellationToken token)
@@ -194,6 +207,20 @@ public sealed class WeatherService
         if (!element.TryGetProperty(name, out var array) || array.ValueKind != JsonValueKind.Array || array.GetArrayLength() == 0)
             return fallback;
         return array[0].ValueKind == JsonValueKind.Number ? array[0].GetDouble() : fallback;
+    }
+
+    private static string FirstString(JsonElement element, string name)
+    {
+        if (!element.TryGetProperty(name, out var array) || array.ValueKind != JsonValueKind.Array || array.GetArrayLength() == 0)
+            return "";
+        return array[0].GetString() ?? "";
+    }
+
+    private static string ShortTime(string iso)
+    {
+        if (string.IsNullOrWhiteSpace(iso)) return "";
+        int t = iso.IndexOf('T');
+        return t > 0 && iso.Length >= t + 6 ? iso.Substring(t + 1, 5) : iso;
     }
 }
 

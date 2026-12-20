@@ -1,50 +1,55 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using System.Windows;
+using LiquidWidget.Core;
 using Forms = System.Windows.Forms;
 
 namespace LiquidWidget.Shell;
 
-/// <summary>托盘入口。菜单用系统原生样式（系统托盘菜单不属于应用界面元素，无法玻璃化）。</summary>
+/// <summary>
+/// 托盘入口。右键菜单不再用系统原生 ContextMenuStrip，而是弹自己的圆角玻璃菜单——
+/// NotifyIcon 只负责图标与双击，菜单是应用内的窗口，因此能真折射、能圆角。
+/// </summary>
 public sealed class TrayIcon : IDisposable
 {
     private readonly Forms.NotifyIcon _notify;
+    private readonly WidgetManager _manager;
 
     public static TrayIcon? Current { get; private set; }
 
     public TrayIcon(WidgetManager manager)
     {
         Current = this;
-        var menu = new Forms.ContextMenuStrip { ShowImageMargin = false };
-
-        var open = new Forms.ToolStripMenuItem("打开控制中心");
-        open.Font = new Font(open.Font, System.Drawing.FontStyle.Bold);
-        open.Click += (_, _) => manager.ShowControlCenter();
-
-        var showAll = new Forms.ToolStripMenuItem("显示全部小组件");
-        showAll.Click += (_, _) => manager.ShowAll();
-
-        var hideAll = new Forms.ToolStripMenuItem("隐藏全部小组件");
-        hideAll.Click += (_, _) => manager.HideAll();
-
-        var exit = new Forms.ToolStripMenuItem("退出 Liquid Widget");
-        exit.Click += (_, _) => App.RequestExit();
-
-        menu.Items.Add(open);
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add(showAll);
-        menu.Items.Add(hideAll);
-        menu.Items.Add(new Forms.ToolStripSeparator());
-        menu.Items.Add(exit);
-
+        _manager = manager;
         _notify = new Forms.NotifyIcon
         {
             Icon = LoadIcon(),
             Text = "Liquid Widget · 桌面小组件",
             Visible = true,
-            ContextMenuStrip = menu,
+        };
+        _notify.MouseUp += (_, e) =>
+        {
+            if (e.Button == Forms.MouseButtons.Right) ShowMenu(manager);
         };
         _notify.DoubleClick += (_, _) => manager.ShowControlCenter();
+    }
+
+    /// <summary>自检用：直接弹出托盘菜单，验证菜单项与玻璃外观。</summary>
+    internal void OpenMenuForTest() => ShowMenu(_manager);
+
+    private static void ShowMenu(WidgetManager manager)
+    {
+        var items = new List<GlassMenuItem>
+        {
+            GlassMenuItem.Item("打开控制中心", manager.ShowControlCenter),
+            GlassMenuItem.Separator(),
+            GlassMenuItem.Item("显示全部小组件", manager.ShowAll),
+            GlassMenuItem.Item("隐藏全部小组件", manager.HideAll),
+            GlassMenuItem.Separator(),
+            GlassMenuItem.Item("退出 Liquid Widget", App.RequestExit),
+        };
+        GlassMenuWindow.Show(items, Native.CursorPosition());
     }
 
     /// <summary>托盘气泡提示（番茄钟结束、快捷启动失败等场景）。</summary>

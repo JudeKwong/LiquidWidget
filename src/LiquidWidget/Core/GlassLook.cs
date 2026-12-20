@@ -54,7 +54,7 @@ public static class GlassLook
             m.Highlight = s.Highlight;
         }
         m.Tint = TintValue(s.Tint);
-        m.Shadow = 0;
+        m.Shadow = Math.Clamp(s.GlassShadow, 0, 0.25);
         // 跟随时间：夜里把反光收一点，其他维度不动。
         if (s.ThemeFollow)
         {

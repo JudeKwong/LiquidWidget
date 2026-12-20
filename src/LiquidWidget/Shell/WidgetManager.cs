@@ -1,14 +1,16 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using System.Windows;
 using System.Windows.Threading;
 using LiquidWidget.Core;
 using LiquidWidget.Widgets;
+using Microsoft.Win32;
 
 namespace LiquidWidget.Shell;
 
 /// <summary>
-/// 管理所有小组件窗口与控制中心。窗口只创建一次，隐藏而不销毁——
+/// 管理所有小组件窗口、控制中心、通知与布局方案。窗口只创建一次，隐藏而不销毁——
 /// LiquidGlassLayer 持有的 GDI 缓冲没有释放接口，反复 new 会积累句柄。
 /// </summary>
 public sealed class WidgetManager
@@ -16,10 +18,13 @@ public sealed class WidgetManager
     private readonly AppSettings _settings;
     private readonly SettingsStore _store;
     private readonly Dictionary<WidgetId, WidgetWindow> _windows = new();
+    private readonly Dictionary<WidgetId, HotKey> _cardHotKeys = new();
     private readonly DispatcherTimer _autoHideTimer;
     private readonly List<WidgetWindow> _autoHidden = new();
     private bool _fullscreenHidden;
+    private bool _suspended;
     private ControlCenterWindow? _center;
+    private ToastWindow? _toast;
 
     public WidgetManager(AppSettings settings, SettingsStore store)
     {
@@ -28,6 +33,9 @@ public sealed class WidgetManager
         _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _autoHideTimer.Tick += (_, _) => CheckFullscreen();
         _autoHideTimer.Start();
+
+        try { SystemEvents.DisplaySettingsChanged += OnDisplayChanged; } catch { }
+        ApplyCardHotKeys();
     }
 
     public AppSettings Settings => _settings;
@@ -35,6 +43,8 @@ public sealed class WidgetManager
     public SettingsStore Store => _store;
 
     public IReadOnlyDictionary<WidgetId, WidgetWindow> Windows => _windows;
+
+    public IReadOnlyList<LayoutProfile> Layouts => _settings.Layouts;
 
     /// <summary>组件显示状态变化（托盘或控制中心触发），控制中心用它同步开关。</summary>
     public event EventHandler? Changed;
@@ -64,11 +74,25 @@ public sealed class WidgetManager
             WidgetId.Media => new MediaWidget(_settings, _store),
             WidgetId.Volume => new VolumeWidget(_settings, _store),
             WidgetId.Todo => new TodoWidget(_settings, _store),
-            _ => new ClipboardWidget(_settings, _store),
+            WidgetId.Clipboard => new ClipboardWidget(_settings, _store),
+            WidgetId.WorldClock => new WorldClockWidget(_settings, _store),
+            WidgetId.Battery => new BatteryWidget(_settings, _store),
+            WidgetId.Feed => new FeedWidget(_settings, _store),
+            WidgetId.Finance => new FinanceWidget(_settings, _store),
+            WidgetId.Network => new NetworkWidget(_settings, _store),
+            WidgetId.Timers => new TimersWidget(_settings, _store),
+            _ => new FocusWidget(_settings, _store),
         };
         window.DefaultPosition = DefaultPosition(id);
         window.SettingsRequested += (_, _) => ShowControlCenter();
+        window.HideRequested += (_, _) =>
+        {
+            _settings.State(id).Enabled = false;
+            _store.SaveSoon();
+            Changed?.Invoke(this, EventArgs.Empty);
+        };
         _windows[id] = window;
+        if (!_suspended) window.ApplyClickThrough();
         return window;
     }
 
@@ -107,11 +131,12 @@ public sealed class WidgetManager
         _center?.ApplyAppearance();
     }
 
-    /// <summary>行为类设置（置顶、抓屏排除）变化时全量刷新。</summary>
+    /// <summary>行为类设置（置顶、抓屏排除、尺寸、点穿）变化时全量刷新。</summary>
     public void ApplyAll()
     {
         foreach (var window in _windows.Values) window.ApplySettings();
         _center?.ApplyAppearance();
+        ApplyCardHotKeys();
     }
 
     public void SetCity(string city)
@@ -151,24 +176,27 @@ public sealed class WidgetManager
         _store.SaveSoon();
     }
 
-    /// <summary>右侧竖排，放不下就换到左边一列。</summary>
+    /// <summary>右侧竖排，放不下就换到左边一列。按每张卡片的实际尺寸计算。</summary>
     public Point DefaultPosition(WidgetId target)
     {
-        var area = SystemParameters.WorkArea;
-        double width = WidgetInfo.SizeOf(WidgetId.Clock).Width;
-        double x = area.Right - width - 26;
+        var area = Native.PrimaryMonitor().Work;
+        double columnWidth = 340;
+        double x = area.Right - columnWidth - 26;
         double y = area.Top + 36;
 
         foreach (var id in WidgetInfo.Order)
         {
+            var state = _settings.State(id);
+            double scale = WidgetInfo.ScaleOf(state.Size);
             var size = WidgetInfo.SizeOf(id);
-            if (y + size.Height > area.Bottom - 24)
+            double height = size.Height * scale;
+            if (y + height > area.Bottom - 24)
             {
-                x -= width + 14;
+                x -= columnWidth + 14;
                 y = area.Top + 36;
             }
             if (id == target) return new Point(x, y);
-            y += size.Height + 12;
+            y += height + 12;
         }
         return new Point(x, y);
     }
@@ -190,17 +218,185 @@ public sealed class WidgetManager
 
     public void SelectControlCenterTab(int index) => _center?.SelectTab(index);
 
+    public void ShowWidgetSettings(WidgetId id)
+    {
+        var window = EnsureWindow(id);
+        if (!_settings.State(id).Enabled)
+        {
+            SetEnabled(id, true);
+        }
+        window.Show();
+        window.OpenSettings();
+    }
+
+    public void Notify(string title, string text)
+    {
+        _toast ??= new ToastWindow(_settings);
+        _toast.Enqueue(title, text);
+    }
+
+    public void SaveLayout(string name)
+    {
+        name = name.Trim();
+        if (name.Length == 0) return;
+
+        var profile = new LayoutProfile { Name = name };
+        foreach (var id in WidgetInfo.Order)
+        {
+            var state = _settings.State(id);
+            profile.Widgets.Add(new LayoutEntry
+            {
+                Key = AppSettings.Key(id),
+                Enabled = state.Enabled,
+                X = state.X,
+                Y = state.Y,
+                Size = state.Size,
+            });
+        }
+
+        _settings.Layouts.RemoveAll(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        _settings.Layouts.Insert(0, profile);
+        if (_settings.Layouts.Count > 12) _settings.Layouts.RemoveRange(12, _settings.Layouts.Count - 12);
+        _settings.ActiveLayout = name;
+        _store.SaveSoon();
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public bool ApplyLayout(string name)
+    {
+        var profile = _settings.Layouts.FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (profile is null) return false;
+
+        _settings.ActiveLayout = profile.Name;
+        foreach (var entry in profile.Widgets)
+        {
+            var id = IdOf(entry.Key);
+            if (id is null) continue;
+            var state = _settings.State(id.Value);
+            state.Enabled = entry.Enabled;
+            state.X = entry.X;
+            state.Y = entry.Y;
+            state.Size = entry.Size;
+
+            if (entry.Enabled)
+            {
+                var window = EnsureWindow(id.Value);
+                window.ApplySettings();
+                window.Show();
+                if (entry.X is double x && entry.Y is double y)
+                {
+                    window.Left = x;
+                    window.Top = y;
+                }
+                window.Refresh();
+            }
+            else if (_windows.TryGetValue(id.Value, out var existing))
+            {
+                existing.Hide();
+            }
+        }
+
+        _store.SaveSoon();
+        Changed?.Invoke(this, EventArgs.Empty);
+        _center?.RefreshFromSettings();
+        return true;
+    }
+
+    public void DeleteLayout(string name)
+    {
+        _settings.Layouts.RemoveAll(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase));
+        if (string.Equals(_settings.ActiveLayout, name, StringComparison.OrdinalIgnoreCase)) _settings.ActiveLayout = "";
+        _store.SaveSoon();
+        Changed?.Invoke(this, EventArgs.Empty);
+    }
+
+    public static WidgetId? IdOf(string key)
+    {
+        foreach (var id in WidgetInfo.Order)
+            if (string.Equals(AppSettings.Key(id), key, StringComparison.OrdinalIgnoreCase)) return id;
+        return null;
+    }
+
+    public static string CardHotKeyText(WidgetId id)
+    {
+        int index = Array.IndexOf(WidgetInfo.Order, id);
+        if (index < 0 || index > 9) return "";
+        return "Ctrl+Alt+" + ((index + 1) % 10);
+    }
+
+    private void ApplyCardHotKeys()
+    {
+        foreach (var hotkey in _cardHotKeys.Values) hotkey.Dispose();
+        _cardHotKeys.Clear();
+        if (!_settings.PerCardHotkeys) return;
+
+        for (int i = 0; i < WidgetInfo.Order.Length && i < 10; i++)
+        {
+            var id = WidgetInfo.Order[i];
+            int key = (i + 1) % 10; // 1..9, 0
+            uint vk = (uint)('0' + key);
+            var hotkey = new HotKey(0x4C60 + i, 0x0002 | 0x0001, vk, "Ctrl+Alt+" + key);
+            var captured = id;
+            hotkey.Pressed += (_, _) => Dispatcher.CurrentDispatcher.BeginInvoke(() => ToggleCard(captured));
+            if (hotkey.Register()) _cardHotKeys[id] = hotkey;
+            else hotkey.Dispose();
+        }
+    }
+
+    public void ToggleCard(WidgetId id)
+    {
+        var window = EnsureWindow(id);
+        if (window.IsVisible)
+        {
+            window.Hide();
+            return;
+        }
+        window.ApplySettings();
+        window.Show();
+        window.Refresh();
+    }
+
+    /// <summary>锁屏/休眠时暂停抓屏，回来后恢复。</summary>
+    public void SuspendCapture()
+    {
+        if (_suspended) return;
+        _suspended = true;
+        foreach (var window in _windows.Values) window.PauseCapture();
+        _center?.PauseCapture();
+    }
+
+    public void ResumeCapture()
+    {
+        if (!_suspended) return;
+        _suspended = false;
+        foreach (var window in _windows.Values) window.ResumeCapture();
+        _center?.ResumeCapture();
+    }
+
     public void Shutdown()
     {
         _autoHideTimer.Stop();
+        try { SystemEvents.DisplaySettingsChanged -= OnDisplayChanged; } catch { }
+        foreach (var hotkey in _cardHotKeys.Values) hotkey.Dispose();
+        _cardHotKeys.Clear();
         foreach (var window in _windows.Values)
         {
             window.Shutdown();
             window.Close();
         }
         _windows.Clear();
+        _toast?.Close();
+        _toast = null;
         _center?.Close();
         _center = null;
+    }
+
+    private void OnDisplayChanged(object? sender, EventArgs e)
+    {
+        foreach (var window in _windows.Values)
+        {
+            try { window.ClampToVisible(); } catch { }
+        }
     }
 
     /// <summary>前台是全屏应用/游戏时把卡片临时收起，退出全屏后恢复。</summary>

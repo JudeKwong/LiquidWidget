@@ -1,30 +1,42 @@
 using System;
+using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Threading;
 using LiquidWidget.Controls;
 using LiquidWidget.Core;
 using LiquidWidget.Services;
+using LiquidWidget.Shell;
 
 namespace LiquidWidget.Widgets;
 
-/// <summary>音量卡片：系统主音量与静音。拖动时写入 CoreAudio，外部改动会在 1 秒内同步回来。</summary>
+/// <summary>
+/// 音量卡片：系统主音量 + 可选的按应用音量。主音量每秒与系统同步；
+/// 应用列表每 2.5 秒刷新，鼠标停在上面时不重建，避免拖动被打断。
+/// </summary>
 public sealed class VolumeWidget : WidgetWindow
 {
     private readonly VolumeService _service = new();
+    private readonly AppVolumeService _appService = new();
     private readonly ShadowText _percent = new() { TextSize = 44, Weight = FontWeights.Light };
     private readonly GlassSlider _slider = new() { Minimum = 0, Maximum = 1, SmallChange = 0.01, LargeChange = 0.1 };
     private readonly GlassButton _mute = new() { Icon = IconKind.Volume, Width = 34, Height = 34, Pad = 7, Variant = GlassButtonVariant.Ghost };
     private readonly TextBlock _device = new();
+    private readonly StackPanel _appPanel = new() { Margin = new Thickness(0, 6, 0, 0) };
+    private readonly ScrollViewer _appScroller;
     private readonly DispatcherTimer _poll;
+    private readonly DispatcherTimer _appPoll;
     private bool _syncing;
     private bool _available;
+    private bool _appsAvailable;
 
     public VolumeWidget(AppSettings settings, SettingsStore store)
-        : base(WidgetId.Volume, settings, store, 340, 178)
+        : base(WidgetId.Volume, settings, store, 340, 328)
     {
         Glass.IdleIntervalMs = 250;
         _available = _service.TryInitialize();
+        _appsAvailable = _appService.TryInitialize();
 
         _percent.VerticalAlignment = VerticalAlignment.Bottom;
         _mute.VerticalAlignment = VerticalAlignment.Bottom;
@@ -54,25 +66,53 @@ public sealed class VolumeWidget : WidgetWindow
             UpdatePercent();
         };
 
+        _appScroller = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Focusable = false,
+            Content = _appPanel,
+            Margin = new Thickness(0, 4, 0, 0),
+        };
+
+        var appsTitle = Ui.Label("应用音量", 10, Palette.Tertiary);
+        appsTitle.Margin = new Thickness(0, 8, 0, 0);
+
         var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         Grid.SetRow(header, 0);
         Grid.SetRow(top, 1);
         Grid.SetRow(_slider, 2);
+        Grid.SetRow(appsTitle, 3);
+        Grid.SetRow(_appScroller, 4);
         root.Children.Add(header);
         root.Children.Add(top);
         root.Children.Add(_slider);
+        root.Children.Add(appsTitle);
+        root.Children.Add(_appScroller);
 
         SetContent(root);
         ApplyInk();
         SyncFromSystem();
+        ApplyOptions();
 
         _poll = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _poll.Tick += (_, _) => SyncFromSystem();
         _poll.Start();
-        IsVisibleChanged += (_, _) => { if (IsVisible) { SyncFromSystem(); _poll.Start(); } else _poll.Stop(); };
+
+        _appPoll = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2500) };
+        _appPoll.Tick += (_, _) => RefreshApps();
+        _appPoll.Start();
+
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible) { SyncFromSystem(); RefreshApps(); _poll.Start(); _appPoll.Start(); }
+            else { _poll.Stop(); _appPoll.Stop(); }
+        };
     }
 
     private void ApplyInk()
@@ -112,11 +152,107 @@ public sealed class VolumeWidget : WidgetWindow
         _percent.Text = $"{(int)Math.Round(volume * 100)}%";
     }
 
-    protected override void OnSettingsApplied() => ApplyInk();
+    private void ApplyOptions()
+    {
+        _appScroller.Visibility = Settings.VolumeApps && _appsAvailable ? Visibility.Visible : Visibility.Collapsed;
+        if (Settings.VolumeApps && !_appsAvailable)
+        {
+            _appPanel.Children.Clear();
+            var note = Ui.Label("系统不支持按应用音量。", 9.5, Palette.Tertiary);
+            _appPanel.Children.Add(note);
+            _appScroller.Visibility = Visibility.Visible;
+        }
+    }
+
+    private void RefreshApps()
+    {
+        if (!Settings.VolumeApps || _appPanel.IsMouseOver) return;
+        if (!_appsAvailable)
+        {
+            ApplyOptions();
+            return;
+        }
+
+        var apps = _appService.List();
+        if (apps.Count == 0)
+        {
+            _appPanel.Children.Clear();
+            _appPanel.Children.Add(Ui.Label("当前没有正在发声的应用。", 9.5, Palette.Tertiary));
+            return;
+        }
+
+        _appPanel.Children.Clear();
+        foreach (var app in apps)
+            _appPanel.Children.Add(BuildAppRow(app));
+    }
+
+    private FrameworkElement BuildAppRow(AppVolume app)
+    {
+        var row = new Grid { Height = 30, Margin = new Thickness(0, 0, 0, 4) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(76) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(38) });
+
+        var name = Ui.Label(AppVolumeService.Label(app), 9.5, Palette.Secondary);
+        name.TextTrimming = TextTrimming.CharacterEllipsis;
+        Grid.SetColumn(name, 0);
+
+        var slider = new GlassSlider
+        {
+            Minimum = 0,
+            Maximum = 1,
+            Value = app.Volume,
+            Height = 22,
+            SmallChange = 0.02,
+            LargeChange = 0.1,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 4, 0),
+        };
+        System.Windows.Automation.AutomationProperties.SetName(slider, app.Name + " 音量");
+        Grid.SetColumn(slider, 1);
+
+        var value = Ui.Label($"{(int)Math.Round(app.Volume * 100)}%", 9, Palette.Tertiary);
+        value.HorizontalAlignment = HorizontalAlignment.Right;
+        Grid.SetColumn(value, 2);
+
+        slider.ValueChanged += (_, e) =>
+        {
+            app.Volume = e.NewValue;
+            _appService.SetVolume(app, e.NewValue);
+            value.Text = $"{(int)Math.Round(e.NewValue * 100)}%";
+        };
+
+        row.Children.Add(name);
+        row.Children.Add(slider);
+        row.Children.Add(value);
+        return row;
+    }
+
+    protected override void OnSettingsApplied()
+    {
+        ApplyInk();
+        ApplyOptions();
+    }
+
+    internal override void BuildSettingsPage(StackPanel page, SettingsUi ui)
+    {
+        page.Children.Add(ui.Section("按应用音量", "列出当前正在发声的会话，可直接单独调小。"));
+        page.Children.Add(ui.Toggle("显示应用音量", "关掉后卡片只留系统主音量，更省资源。",
+            Settings.VolumeApps, value =>
+            {
+                Settings.VolumeApps = value;
+                ApplyOptions();
+                if (value) RefreshApps();
+            }));
+        page.Children.Add(ui.Note(_appsAvailable
+            ? "列表每 2.5 秒刷新一次，鼠标停在卡片上时暂停刷新。"
+            : "当前系统没能枚举出音频会话，可能被其他程序独占。"));
+    }
 
     public override void Shutdown()
     {
         _poll.Stop();
+        _appPoll.Stop();
         base.Shutdown();
     }
 }

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.Threading.Tasks;
 using System.Windows.Media;
@@ -29,12 +30,50 @@ public sealed class MediaService : IDisposable
     private GlobalSystemMediaTransportControlsSession? _session;
     private bool _initialized;
     private bool _refreshing;
+    private readonly List<GlobalSystemMediaTransportControlsSession> _known = new();
 
     public MediaSnapshot? Current { get; private set; }
 
     public event EventHandler? Updated;
 
     public bool HasSession => _session is not null;
+
+    public sealed record SessionChoice(string App, bool IsPlaying);
+
+    /// <summary>当前系统里所有可控制的媒体会话（播放器一般每开一个就一条）。</summary>
+    public IReadOnlyList<SessionChoice> ListSessions()
+    {
+        var result = new List<SessionChoice>();
+        _known.Clear();
+        try
+        {
+            if (_manager is null) return result;
+            foreach (var session in _manager.GetSessions())
+            {
+                bool playing = false;
+                try
+                {
+                    playing = session.GetPlaybackInfo()?.PlaybackStatus ==
+                              GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing;
+                }
+                catch { }
+                result.Add(new SessionChoice(ShortAppName(session.SourceAppUserModelId), playing));
+                _known.Add(session);
+            }
+        }
+        catch
+        {
+            return result;
+        }
+        return result;
+    }
+
+    /// <summary>把显示与控制的会话切到第 index 个（不改变系统当前会话，只改本卡片的操作对象）。</summary>
+    public void SelectSession(int index)
+    {
+        if (index < 0 || index >= _known.Count) return;
+        Attach(_known[index]);
+    }
 
     public async Task<bool> InitializeAsync()
     {
@@ -58,33 +97,44 @@ public sealed class MediaService : IDisposable
     {
         try
         {
-            var session = _manager?.GetCurrentSession();
-            if (!ReferenceEquals(session, _session))
-            {
-                if (_session is not null)
-                {
-                    _session.MediaPropertiesChanged -= OnSessionChanged;
-                    _session.PlaybackInfoChanged -= OnSessionChanged;
-                    _session.TimelinePropertiesChanged -= OnSessionChanged;
-                }
-
-                _session = session;
-
-                if (_session is not null)
-                {
-                    _session.MediaPropertiesChanged += OnSessionChanged;
-                    _session.PlaybackInfoChanged += OnSessionChanged;
-                    _session.TimelinePropertiesChanged += OnSessionChanged;
-                }
-            }
-
-            _ = RefreshAsync();
+            Attach(_manager?.GetCurrentSession());
         }
         catch
         {
             _session = null;
             Publish(null);
         }
+    }
+
+    private void Attach(GlobalSystemMediaTransportControlsSession? session)
+    {
+        if (ReferenceEquals(session, _session))
+        {
+            _ = RefreshAsync();
+            return;
+        }
+
+        if (_session is not null)
+        {
+            try
+            {
+                _session.MediaPropertiesChanged -= OnSessionChanged;
+                _session.PlaybackInfoChanged -= OnSessionChanged;
+                _session.TimelinePropertiesChanged -= OnSessionChanged;
+            }
+            catch { }
+        }
+
+        _session = session;
+
+        if (_session is not null)
+        {
+            _session.MediaPropertiesChanged += OnSessionChanged;
+            _session.PlaybackInfoChanged += OnSessionChanged;
+            _session.TimelinePropertiesChanged += OnSessionChanged;
+        }
+
+        _ = RefreshAsync();
     }
 
     private void OnSessionChanged(GlobalSystemMediaTransportControlsSession sender, object args) => _ = RefreshAsync();

@@ -6,6 +6,7 @@ using System.Windows.Media;
 using System.Windows.Threading;
 using LiquidWidget.Controls;
 using LiquidWidget.Core;
+using LiquidWidget.Shell;
 
 namespace LiquidWidget.Widgets;
 
@@ -73,7 +74,23 @@ public sealed class ClockWidget : WidgetWindow
 
     protected override void OnSettingsApplied()
     {
+        _progress.Visibility = Settings.ClockProgress ? Visibility.Visible : Visibility.Collapsed;
+        _progressText.Visibility = Settings.ClockProgress ? Visibility.Visible : Visibility.Collapsed;
         UpdateClock();
+    }
+
+    internal override void BuildSettingsPage(StackPanel page, SettingsUi ui)
+    {
+        page.Children.Add(ui.Section("时间显示", "改动立即生效。"));
+        page.Children.Add(ui.Toggle("显示秒", "秒数会让时间字号自动变小，避免撑破卡片。",
+            Settings.ShowSeconds, value => Settings.ShowSeconds = value));
+        page.Children.Add(ui.Toggle("显示今日进度", "底部显示今天已过去的百分比与进度条。",
+            Settings.ClockProgress, value =>
+            {
+                Settings.ClockProgress = value;
+                _progress.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+                _progressText.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+            }));
     }
 
     private void ApplyInk()

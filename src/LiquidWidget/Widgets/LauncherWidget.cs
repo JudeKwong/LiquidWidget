@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -15,8 +16,8 @@ using LiquidWidget.Shell;
 namespace LiquidWidget.Widgets;
 
 /// <summary>
-/// 快捷启动：3×2 个玻璃格子，点空位选程序，点图标启动，右键移除。
-/// 路径只写进本机设置，不参与发布。
+/// 快捷启动：3×2 个玻璃格子，点空位选程序，点图标启动，右键移除，
+/// 也可以把文件直接拖到格子上；开了搜索后按名字过滤。
 /// </summary>
 public sealed class LauncherWidget : WidgetWindow
 {
@@ -24,9 +25,12 @@ public sealed class LauncherWidget : WidgetWindow
 
     private readonly UniformGrid _grid = new() { Columns = 3, Rows = 2 };
     private readonly List<string> _items;
+    private Grid _searchRow = new();
+    private TextBox? _search;
+    private string _filter = "";
 
     public LauncherWidget(AppSettings settings, SettingsStore store)
-        : base(WidgetId.Launcher, settings, store, 340, 248)
+        : base(WidgetId.Launcher, settings, store, 340, 268)
     {
         Glass.IdleIntervalMs = 250;
         _items = new List<string>();
@@ -42,26 +46,59 @@ public sealed class LauncherWidget : WidgetWindow
         header.Children.Add(Ui.Label("快捷启动", 11, Palette.Tertiary));
         header.Children.Add(hint);
 
-        _grid.Height = 178;
+        _grid.Height = 168;
         _grid.Margin = new Thickness(0, 6, 0, 0);
 
-        var root = new Grid();
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
-        Grid.SetRow(header, 0);
-        Grid.SetRow(_grid, 1);
-        root.Children.Add(header);
-        root.Children.Add(_grid);
+        var stack = new StackPanel();
+        stack.Children.Add(header);
+        if (Settings.LauncherSearch) stack.Children.Add(BuildSearchRow());
+        stack.Children.Add(_grid);
 
-        SetContent(root);
+        SetContent(stack);
         BuildTiles();
+    }
+
+    private Grid BuildSearchRow()
+    {
+        var row = new Grid { Height = 30, Margin = new Thickness(0, 6, 0, 0) };
+        row.Children.Add(new GlassSurface { CornerRadius = 15 });
+
+        _search = new TextBox
+        {
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(11, 0, 8, 0),
+            FontSize = 11.5,
+            FontFamily = Ui.TextFont,
+            Foreground = Palette.Primary,
+            CaretBrush = Palette.Accent,
+            SelectionBrush = Palette.Accent,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(_search, "搜索快捷启动");
+        _search.TextChanged += (_, _) =>
+        {
+            _filter = _search.Text?.Trim() ?? "";
+            BuildTiles();
+        };
+        row.Children.Add(_search);
+        _searchRow = row;
+        return row;
+    }
+
+    private IEnumerable<string> VisibleItems()
+    {
+        if (_filter.Length == 0) return _items;
+        return _items.Where(p => Path.GetFileNameWithoutExtension(p)
+            .Contains(_filter, StringComparison.OrdinalIgnoreCase));
     }
 
     private void BuildTiles()
     {
         _grid.Children.Clear();
+        var visible = VisibleItems().ToList();
         for (int i = 0; i < MaxItems; i++)
-            _grid.Children.Add(BuildTile(i < _items.Count ? _items[i] : null));
+            _grid.Children.Add(BuildTile(i < visible.Count ? visible[i] : null));
     }
 
     private FrameworkElement BuildTile(string? path)
@@ -69,10 +106,10 @@ public sealed class LauncherWidget : WidgetWindow
         var tile = new LauncherTile
         {
             Margin = new Thickness(4),
-            Caption = path is null ? "添加" : Path.GetFileNameWithoutExtension(path),
+            Caption = path is null ? (_filter.Length > 0 ? "" : "添加") : Path.GetFileNameWithoutExtension(path),
             IsEmpty = path is null,
             IconSource = path is null ? null : ShellIcons.Get(path),
-            ToolTip = path is null ? "选择一个程序或快捷方式" : path + "\n右键移除",
+            ToolTip = path is null ? "选择一个程序或快捷方式，也可以把文件拖进来" : path + "\n右键移除",
         };
         System.Windows.Automation.AutomationProperties.SetName(tile,
             path is null ? "添加程序" : Path.GetFileNameWithoutExtension(path));
@@ -97,8 +134,14 @@ public sealed class LauncherWidget : WidgetWindow
 
         tile.Click += (_, _) =>
         {
-            if (path is null) AddItem();
-            else Launch(path);
+            if (path is null)
+            {
+                if (_filter.Length == 0) AddItem();
+            }
+            else
+            {
+                Launch(path);
+            }
         };
 
         tile.MouseRightButtonUp += (_, e) =>
@@ -146,7 +189,69 @@ public sealed class LauncherWidget : WidgetWindow
         catch (Exception ex)
         {
             TrayIcon.Current?.Notify("快捷启动", "无法启动：" + ex.Message);
+            App.Notify("快捷启动", "无法启动：" + ex.Message);
         }
+    }
+
+    private static List<(string Name, string Path)> ScanStartMenu()
+    {
+        var results = new List<(string Name, string Path)>();
+        var folders = new[]
+        {
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.CommonStartMenu), "Programs"),
+            Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.StartMenu), "Programs"),
+        };
+
+        foreach (var folder in folders)
+        {
+            try
+            {
+                if (!Directory.Exists(folder)) continue;
+                foreach (var file in Directory.EnumerateFiles(folder, "*.lnk", SearchOption.AllDirectories))
+                    results.Add((Path.GetFileNameWithoutExtension(file), file));
+            }
+            catch
+            {
+                // 受保护目录跳过。
+            }
+        }
+
+        results.Sort((a, b) => string.CompareOrdinal(a.Name, b.Name));
+        return results;
+    }
+
+    internal override void BuildSettingsPage(StackPanel page, SettingsUi ui)
+    {
+        page.Children.Add(ui.Section("外观与内容", "格子固定 3×2，最多 6 个。"));
+        page.Children.Add(ui.Toggle("显示搜索框", "项目多的时候按名字过滤，搜索不会删东西。",
+            Settings.LauncherSearch, value =>
+            {
+                Settings.LauncherSearch = value;
+                if (_search is null) return;
+                _searchRow.Visibility = value ? Visibility.Visible : Visibility.Collapsed;
+            }));
+
+        page.Children.Add(ui.Section("批量导入", "从开始菜单挑前几个程序填进空格子，可随后右键移除。"));
+        page.Children.Add(ui.Buttons(
+            ("导入开始菜单", () =>
+            {
+                foreach (var app in ScanStartMenu())
+                {
+                    if (_items.Count >= MaxItems) break;
+                    if (_items.Contains(app.Path, StringComparer.OrdinalIgnoreCase)) continue;
+                    _items.Add(app.Path);
+                }
+                Save();
+                BuildTiles();
+            }),
+            ("清空全部", () =>
+            {
+                _items.Clear();
+                Save();
+                BuildTiles();
+            })));
+
+        page.Children.Add(ui.Note("也可以直接把 exe / 快捷方式拖到格子上。路径只写进本机设置，不进发布包。"));
     }
 
     public override void Refresh()

@@ -12,22 +12,46 @@ public static class WidgetInfo
     {
         WidgetId.Clock, WidgetId.System, WidgetId.Weather, WidgetId.Notes,
         WidgetId.Calendar, WidgetId.Pomodoro, WidgetId.Launcher, WidgetId.Media, WidgetId.Volume,
-        WidgetId.Todo, WidgetId.Clipboard,
+        WidgetId.Todo, WidgetId.Clipboard, WidgetId.WorldClock, WidgetId.Battery, WidgetId.Feed,
+        WidgetId.Finance, WidgetId.Network, WidgetId.Timers, WidgetId.Focus,
     };
 
     public static Size SizeOf(WidgetId id) => id switch
     {
         WidgetId.Clock => new Size(340, 152),
-        WidgetId.System => new Size(340, 226),
-        WidgetId.Weather => new Size(340, 214),
-        WidgetId.Notes => new Size(340, 256),
-        WidgetId.Calendar => new Size(340, 300),
+        WidgetId.System => new Size(340, 320),
+        WidgetId.Weather => new Size(340, 252),
+        WidgetId.Notes => new Size(340, 268),
+        WidgetId.Calendar => new Size(340, 316),
         WidgetId.Pomodoro => new Size(340, 208),
-        WidgetId.Launcher => new Size(340, 248),
-        WidgetId.Media => new Size(340, 252),
-        WidgetId.Volume => new Size(340, 178),
-        WidgetId.Todo => new Size(340, 300),
+        WidgetId.Launcher => new Size(340, 268),
+        WidgetId.Media => new Size(340, 276),
+        WidgetId.Volume => new Size(340, 328),
+        WidgetId.Todo => new Size(340, 316),
+        WidgetId.Clipboard => new Size(340, 292),
+        WidgetId.WorldClock => new Size(340, 208),
+        WidgetId.Battery => new Size(340, 158),
+        WidgetId.Feed => new Size(340, 292),
+        WidgetId.Finance => new Size(340, 226),
+        WidgetId.Network => new Size(340, 196),
+        WidgetId.Timers => new Size(340, 272),
+        WidgetId.Focus => new Size(340, 226),
         _ => new Size(340, 260),
+    };
+
+    /// <summary>尺寸档的缩放系数：文字、圆角、内边距一起等比缩放。</summary>
+    public static double ScaleOf(WidgetSize size) => size switch
+    {
+        WidgetSize.Small => 0.86,
+        WidgetSize.Large => 1.14,
+        _ => 1.0,
+    };
+
+    public static string SizeName(WidgetSize size) => size switch
+    {
+        WidgetSize.Small => "小",
+        WidgetSize.Large => "大",
+        _ => "标准",
     };
 
     public static string Name(WidgetId id) => id switch
@@ -42,22 +66,36 @@ public static class WidgetInfo
         WidgetId.Media => "媒体",
         WidgetId.Volume => "音量",
         WidgetId.Todo => "待办",
-        _ => "剪贴板",
+        WidgetId.Clipboard => "剪贴板",
+        WidgetId.WorldClock => "世界时钟",
+        WidgetId.Battery => "电池",
+        WidgetId.Feed => "热榜",
+        WidgetId.Finance => "汇率行情",
+        WidgetId.Network => "网络延迟",
+        WidgetId.Timers => "计时器",
+        _ => "专注统计",
     };
 
     public static string Description(WidgetId id) => id switch
     {
         WidgetId.Clock => "时间、日期星期与今日进度",
-        WidgetId.System => "CPU、内存、磁盘与网络实时曲线",
-        WidgetId.Weather => "当前天气与未来四小时",
-        WidgetId.Notes => "随手记，自动保存到本地",
-        WidgetId.Calendar => "月历与今天高亮，可翻月",
-        WidgetId.Pomodoro => "25 分钟专注 + 5 分钟休息",
-        WidgetId.Launcher => "常用程序一键启动，最多 6 个",
+        WidgetId.System => "CPU、内存、磁盘、网络与占用进程",
+        WidgetId.Weather => "当前天气、逐小时与空气质量",
+        WidgetId.Notes => "多页签便签，自动保存到本地",
+        WidgetId.Calendar => "月历、农历与日程",
+        WidgetId.Pomodoro => "专注计时与今日统计",
+        WidgetId.Launcher => "常用程序一键启动，支持搜索",
         WidgetId.Media => "当前播放器、封面与播放控制",
-        WidgetId.Volume => "系统主音量与静音",
-        WidgetId.Todo => "添加、勾选、删除待办",
-        _ => "最近复制过的文字，点击即可再复制",
+        WidgetId.Volume => "系统与应用音量",
+        WidgetId.Todo => "待办、优先级与截止日期",
+        WidgetId.Clipboard => "复制历史，可固定与搜索",
+        WidgetId.WorldClock => "三地时区对照",
+        WidgetId.Battery => "电量、供电状态与剩余时间",
+        WidgetId.Feed => "Hacker News / V2EX / GitHub 热榜",
+        WidgetId.Finance => "汇率与加密货币行情",
+        WidgetId.Network => "网关与公网延迟曲线",
+        WidgetId.Timers => "多路倒计时同时运行",
+        _ => "今日与本周专注时长",
     };
 
     public static IconKind Icon(WidgetId id) => id switch
@@ -72,6 +110,13 @@ public static class WidgetInfo
         WidgetId.Media => IconKind.Music,
         WidgetId.Volume => IconKind.Volume,
         WidgetId.Todo => IconKind.Check,
-        _ => IconKind.Clipboard,
+        WidgetId.Clipboard => IconKind.Clipboard,
+        WidgetId.WorldClock => IconKind.Globe,
+        WidgetId.Battery => IconKind.Battery,
+        WidgetId.Feed => IconKind.Feed,
+        WidgetId.Finance => IconKind.Coin,
+        WidgetId.Network => IconKind.Wifi,
+        WidgetId.Timers => IconKind.Stopwatch,
+        _ => IconKind.Chart,
     };
 }

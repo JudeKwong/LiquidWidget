@@ -25,8 +25,22 @@ public sealed class HotKey : IDisposable
         (ModWin | ModAlt | ModNoRepeat, 0x4C, "Win+Alt+L"),
     };
 
+    private readonly int _id;
+    private readonly (uint Modifiers, uint VirtualKey, string Label)[] _candidates;
     private HwndSource? _source;
     private bool _registered;
+
+    public HotKey() : this(Id, Candidates) { }
+
+    /// <summary>单张卡片的快捷键：一个组合，一个独立 id。</summary>
+    public HotKey(int id, uint modifiers, uint virtualKey, string label)
+        : this(id, new[] { (modifiers | ModNoRepeat, virtualKey, label) }) { }
+
+    private HotKey(int id, (uint Modifiers, uint VirtualKey, string Label)[] candidates)
+    {
+        _id = id;
+        _candidates = candidates;
+    }
 
     public bool IsRegistered => _registered;
 
@@ -59,7 +73,7 @@ public sealed class HotKey : IDisposable
 
         foreach (var candidate in Candidates)
         {
-            if (!RegisterHotKey(_source.Handle, Id, candidate.Modifiers, candidate.VirtualKey)) continue;
+            if (!RegisterHotKey(_source.Handle, _id, candidate.Modifiers, candidate.VirtualKey)) continue;
             Description = candidate.Label;
             _registered = true;
             return true;
@@ -71,7 +85,7 @@ public sealed class HotKey : IDisposable
 
     private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg != WmHotKey || wParam != (IntPtr)Id) return IntPtr.Zero;
+        if (msg != WmHotKey || wParam != (IntPtr)_id) return IntPtr.Zero;
         handled = true;
         Pressed?.Invoke(this, EventArgs.Empty);
         return IntPtr.Zero;
@@ -81,7 +95,7 @@ public sealed class HotKey : IDisposable
     {
         if (_registered && _source is not null)
         {
-            try { UnregisterHotKey(_source.Handle, Id); } catch { }
+            try { UnregisterHotKey(_source.Handle, _id); } catch { }
         }
         _registered = false;
         Description = "";

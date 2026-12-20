@@ -39,6 +39,7 @@ public sealed class LiquidGlassLayer : FrameworkElement
     private int _lastRenderHeight;
     private double _lastDpi = 1;
     private double _backdropLuminance;
+    private System.Windows.Media.Color _backdropColor = System.Windows.Media.Colors.White;
     private GlassSpec _lastSpec;
     private readonly System.Diagnostics.Stopwatch _frameWatch = new();
     private readonly System.Diagnostics.Stopwatch _stageWatch = new();
@@ -63,6 +64,12 @@ public sealed class LiquidGlassLayer : FrameworkElement
     /// 宿主用它决定压白字还是黑字，避免在亮壁纸上白字读不清。合成与哈希未改动。
     /// </summary>
     public double BackdropLuminance => _backdropLuminance;
+
+    /// <summary>
+    /// 本地扩展：中心区域的平均颜色，供宿主做壁纸取色。
+    /// 与亮度同一轮采样，合成路径与金色哈希均未改动。
+    /// </summary>
+    public System.Windows.Media.Color BackdropColor => _backdropColor;
 
     /// <summary>亮度变化超过 0.02 时触发（最多约 2.5 次/秒）。</summary>
     public event EventHandler<double>? BackdropLuminanceChanged;
@@ -122,6 +129,13 @@ public sealed class LiquidGlassLayer : FrameworkElement
     /// 拖动时宿主调用 <see cref="RequestRedraw"/> 进入 16ms 快速模式，手感不受影响。
     /// </summary>
     public int IdleIntervalMs { get; set; } = 50;
+
+    /// <summary>
+    /// 本地扩展：抓屏完成、合成之前对背景像素做一次修正。
+    /// 参数为 BGRA 缓冲、宽、高、屏幕物理坐标。宿主用它把下层玻璃窗口补回背景，
+    /// 避免两块玻璃互相把对方挖成洞。默认 null，不影响金色哈希。
+    /// </summary>
+    public Action<byte[], int, int, int, int>? BackdropPatcher { get; set; }
 
     /// <summary>强制下一帧重绘（材质、圆角、位置变化时调用）。</summary>
     public void RequestRedraw()
@@ -198,6 +212,16 @@ public sealed class LiquidGlassLayer : FrameworkElement
         {
             Fail("抓屏失败");
             return;
+        }
+
+        try
+        {
+            BackdropPatcher?.Invoke(_backdrop.Base, pw, ph,
+                (int)Math.Round(origin.X), (int)Math.Round(origin.Y));
+        }
+        catch
+        {
+            // 宿主补丁失败不影响本帧渲染。
         }
 
         UpdateLuminance(pw, ph);
@@ -277,6 +301,7 @@ public sealed class LiquidGlassLayer : FrameworkElement
         int stepX = Math.Max(1, (x1 - x0) / 32);
         int stepY = Math.Max(1, (y1 - y0) / 24);
         double sum = 0;
+        double red = 0, green = 0, blue = 0;
         int count = 0;
         for (int y = y0; y < y1; y += stepY)
         {
@@ -284,11 +309,25 @@ public sealed class LiquidGlassLayer : FrameworkElement
             for (int x = x0; x < x1; x += stepX)
             {
                 int i = (row + x) * 4;
+                blue += pixels[i];
+                green += pixels[i + 1];
+                red += pixels[i + 2];
                 sum += (0.0722 * pixels[i] + 0.7152 * pixels[i + 1] + 0.2126 * pixels[i + 2]) / 255.0;
                 count++;
             }
         }
         if (count == 0) return;
+
+        var color = System.Windows.Media.Color.FromRgb(
+            (byte)Math.Clamp(red / count, 0, 255),
+            (byte)Math.Clamp(green / count, 0, 255),
+            (byte)Math.Clamp(blue / count, 0, 255));
+        if (Math.Abs(color.R - _backdropColor.R) > 2 ||
+            Math.Abs(color.G - _backdropColor.G) > 2 ||
+            Math.Abs(color.B - _backdropColor.B) > 2)
+        {
+            _backdropColor = color;
+        }
 
         double luma = sum / count;
         if (Math.Abs(luma - _backdropLuminance) < 0.02) return;

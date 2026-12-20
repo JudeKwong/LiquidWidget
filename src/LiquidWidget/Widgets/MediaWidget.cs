@@ -27,6 +27,7 @@ public sealed class MediaWidget : WidgetWindow
     private readonly GlassProgress _progress = new() { Height = 3 };
     private readonly TextBlock _elapsed = new();
     private readonly TextBlock _total = new();
+    private readonly StackPanel _sessions = new() { Orientation = Orientation.Horizontal, Height = 20, Margin = new Thickness(0, 4, 0, 0) };
     private readonly GlassButton _play = new() { Icon = IconKind.Play, Width = 40, Height = 40, Pad = 8, Variant = GlassButtonVariant.Primary };
     private readonly GlassButton _previous = new() { Icon = IconKind.SkipBack, Width = 32, Height = 32, Pad = 6, Variant = GlassButtonVariant.Ghost };
     private readonly GlassButton _next = new() { Icon = IconKind.SkipForward, Width = 32, Height = 32, Pad = 6, Variant = GlassButtonVariant.Ghost };
@@ -37,7 +38,7 @@ public sealed class MediaWidget : WidgetWindow
     private bool _initializing;
 
     public MediaWidget(AppSettings settings, SettingsStore store)
-        : base(WidgetId.Media, settings, store, 340, 252)
+        : base(WidgetId.Media, settings, store, 340, 276)
     {
         Glass.IdleIntervalMs = 250;
 
@@ -142,12 +143,15 @@ public sealed class MediaWidget : WidgetWindow
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         Grid.SetRow(header, 0);
-        Grid.SetRow(body, 1);
-        Grid.SetRow(progressRow, 2);
-        Grid.SetRow(controls, 3);
+        Grid.SetRow(_sessions, 1);
+        Grid.SetRow(body, 2);
+        Grid.SetRow(progressRow, 3);
+        Grid.SetRow(controls, 4);
         root.Children.Add(header);
+        root.Children.Add(_sessions);
         root.Children.Add(body);
         root.Children.Add(progressRow);
         root.Children.Add(controls);
@@ -189,7 +193,42 @@ public sealed class MediaWidget : WidgetWindow
         {
             _snapshot = _service.Current;
             Render();
+            RenderSessions();
         }));
+    }
+
+    /// <summary>多个播放器同时存在时，点一下切换这张卡片控制的会话。</summary>
+    private void RenderSessions()
+    {
+        _sessions.Children.Clear();
+        var sessions = _service.ListSessions();
+        if (sessions.Count <= 1)
+        {
+            _sessions.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        _sessions.Visibility = Visibility.Visible;
+        for (int i = 0; i < sessions.Count && i < 4; i++)
+        {
+            int index = i;
+            var chip = new GlassButton
+            {
+                Text = sessions[i].App,
+                Height = 20,
+                Pad = 8,
+                TextSize = 9.5,
+                Margin = new Thickness(0, 0, 4, 0),
+                Variant = sessions[i].IsPlaying ? GlassButtonVariant.Primary : GlassButtonVariant.Ghost,
+            };
+            System.Windows.Automation.AutomationProperties.SetName(chip, "切换到 " + sessions[i].App);
+            chip.Click += (_, _) =>
+            {
+                _service.SelectSession(index);
+                RenderSessions();
+            };
+            _sessions.Children.Add(chip);
+        }
     }
 
     private void ApplyInk()

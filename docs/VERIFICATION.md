@@ -1,4 +1,4 @@
-# 验收记录 · Liquid Widget 1.0.2
+# 验收记录 · Liquid Widget 1.0.3
 
 ## 本版变更
 
@@ -152,3 +152,116 @@ Debug 与 Release、修改前后各跑一次，哈希一致（只改了宿主侧
 | `SHA256SUMS.txt` | 三个资产的 SHA-256，与本地清单一致 |
 
 发布流程：源码提交 → `v1.0.2` tag → 四个资产上传 GitHub Release；本地只保留 x64 便携版。
+
+## 1.0.3beta1 迭代验证
+
+环境同 1.0.2（Ryzen 7 3700X / AMD Radeon Pro WX 3200 / 2560×1440 / Windows 10.0.26100）。
+本版为 beta，按仓库规则只在本地留最小产物，不上传远端。
+
+### 1. 渲染基准与哈希
+
+```
+> LiquidWidget.exe --selftest
+golden hash : 09268A4DD95E087A65E4130C68B001BE6A427908A4B26D1144015B6F6B53B7FB
+expected    : 09268A4DD95E087A65E4130C68B001BE6A427908A4B26D1144015B6F6B53B7FB
+SELFTEST OK
+```
+
+合成器公式未改；只新增了 `BackdropColor` 采样（与 `BackdropLuminance` 同一轮、同一片中心区域）。
+
+### 2. 渲染后端
+
+| 启动方式 | 自检输出 |
+| --- | --- |
+| 默认（硬件加速开） | `AMD Radeon Pro WX 3200 Series · Tier 2（完整硬件加速）· 硬件加速=开` |
+| `--safe-render` | `AMD Radeon Pro WX 3200 Series · Tier 2（完整硬件加速）· 已关闭硬件加速 · 硬件加速=关` |
+
+`--perf` 对照（只有控制中心一块玻璃，6 秒采样）：
+
+| 模式 | 帧数 | 单帧合成 | 进程 CPU |
+| --- | --- | --- | --- |
+| 硬件 | 7 帧 / 6s | 11.9ms | 57% 单核 |
+| 软件 | 2 帧 / 6s | 11.8ms | 36% 单核 |
+
+软件模式抓屏频率按设计减半（idle 从 800ms 提到 1600ms，失焦 8000ms），所以帧数更少但单帧成本不变。
+硬件加速的收益体现在 WPF 合成与上屏，不改变 CPU 合成耗时——这一点已在 README 的已知限制里写明，
+避免把「硬件加速」说成 GPU 计算折射。
+
+### 3. 全部卡片与卡片设置窗口
+
+| 检查 | 结果 |
+| --- | --- |
+| `--diagnose --cards` | 19 个窗口（18 张卡片 + 控制中心）全部渲染，`CLIPPED` = 0 |
+| 卡片尺寸 | 时钟 340×152、系统 340×320、天气 340×252、便签 340×268、日历 340×316、番茄钟 340×208、启动器 340×268、媒体 340×276、音量 340×328、待办 340×316、剪贴板 340×292、世界时钟 340×208、电池 340×158、热榜 340×292、汇率 340×226、网络 340×196、计时器 340×272、专注 340×226 |
+| `--diagnose --only <卡片名>` ×18 | 每张卡片 + 它的设置窗口都能打开、渲染、退出码 0，`CLIPPED` = 0 |
+| 卡片设置窗口 | 442×560 整块玻璃；尺寸分段栏、贴边开关、卡片专属行、重置/隐藏按钮均在位 |
+
+第一轮 `--cards` 曾出现自检超时：同时开 24 块玻璃时，`DispatcherTimer` 默认 Background 优先级
+被渲染队列饿死，导致 dump 定时器不触发。已把自检定时器提到 `DispatcherPriority.Normal`，
+复测 19 个窗口 90 秒内完成。这是自检工具的问题，不是卡片运行时的问题（逐张检查一直通过）。
+
+### 4. 设置结构迁移
+
+- 控制中心五页（小组件/布局/外观/通用/维护）均无单卡专属选项；天气城市、番茄钟时长、剪贴板策略、
+  日历 ICS、系统显示项、音量应用列表都只在卡片右键「设置…」里。
+- 卡片右键菜单：设置 / 折叠 / 隐藏 / 重置位置 / 打开控制中心；隐藏会同步控制中心开关（`HideRequested`）。
+- 单卡设置写入后立即生效（尺寸、贴边、专属项），并沿用 700ms 防抖落盘。
+
+### 5. 未验证 / 明确未做
+
+- GPU 计算着色器版的折射（HLSL/D3D11 compute）本版未实现，硬件加速只覆盖 WPF 渲染管线与上屏。
+- 按应用音量的真实多应用场景（本机没有稳定发声的会话，只验证了枚举失败时的降级文案）。
+- 自动更新的「下载 → 换包 → 重启」完整链路（只验证了资产选择与下载函数编译；未对正式 Release 资产实跑，避免替换当前运行的程序）。
+- 布局方案切换后的实际摆位、点击穿透后的鼠标行为：逻辑已接入，未做侵入式实跑。
+- 多显示器混合 DPI 下的吸附与贴边：只有单屏环境，代码按每屏工作区计算。
+
+### 6. 右键菜单玻璃化
+
+系统 ContextMenu / ContextMenuStrip 换成了自绘窗口 `GlassMenuWindow`（`GlassChrome` + `LiquidGlassLayer`，
+圆角 14，行高 34、行圆角 9），因此菜单背后是真实的抓屏折射，而不是给菜单加一层半透明底色。
+
+| 入口 | 验证方式 | 结果 |
+| --- | --- | --- |
+| 卡片右键 | `--diagnose --cards` 后菜单模型组装；`--menu` 实际弹窗 | 220×93，`LiquidGlassLayer` 在位，0 裁切 |
+| 子菜单 | `--menu` 自动展开第二级 | 220×50，贴在父菜单右侧（x=父右边−6），0 裁切 |
+| 系统托盘右键 | `--diagnose --tray` 直接弹托盘菜单 | 220×204，7 项 + 2 条分隔线，0 裁切 |
+| 输入框右键 | 全局 `ContextMenuOpening` 类处理器接管 `TextBox` | 撤销/重做/剪切/复制/粘贴/删除/全选，按状态禁用 |
+
+同时确认了两件事：
+
+- 菜单窗口也走 `WDA_EXCLUDEFROMCAPTURE`，所以截图/录屏里看不到菜单（与卡片一致，README 已写明）。
+- 菜单是复用实例（主/子各一个），不是每次新建窗口，避免 `LiquidGlassLayer` 句柄累积。
+
+### 7. 菜单首帧与玻璃层级修正
+
+| 问题 | 处理 | 验证 |
+| --- | --- | --- |
+| 菜单先全透明再出现玻璃 | 以 `Opacity=0` 上屏，轮询第一帧（`FrameCount`）合成完成后再置 1；220ms 超时兜底 | `--menu` 反复弹窗，窗口均为 220×93 / 220×50，无空窗 |
+| 两层玻璃重叠时透出桌面洞 | 抓屏后用 `BackdropPatcher` 把位于本窗口下方的其它玻璃窗口重新渲染并贴回背景（Pbgra32 叠加，120ms 快照缓存，z 序来自 `GetWindow(GW_HWNDNEXT)`） | `--overlap` 把控制中心压到时钟卡片上，`backdrop patches: 6`（约 2 秒内） |
+| 命令面板按需求移除 | 删除 `CommandPaletteWindow`、`Ctrl+Alt+Space` 注册、设置项与托盘菜单项 | 全仓库无 `CommandPalette`/`命令面板` 引用 |
+
+层级补丁只处理"我们自己家的玻璃窗口"：普通程序窗口压住卡片时，卡片本来就被盖住，
+不会参与取样；如果后续仍看到异常，需要拿到具体窗口与是否置顶的现场再定位。
+
+顺带修掉了一个尺寸迁移问题：枚举顺序调整后，旧设置里的 `Size=1` 会被读成「小」，
+卡片从 340 变成 292。已把枚举顺序恢复为 `Small=0 / Normal=1 / Large=2`，复测时钟卡片回到 340×152。
+
+## 1.0.3 正式版发布资产验证
+
+| 资产 | 大小 | 验证 |
+| --- | --- | --- |
+| `LiquidWidget-1.0.3-windows-x64-portable.exe` | 72,995,188 B | `--selftest` 通过，哈希 `09268A4D…53B7FB`；ProductVersion 1.0.3；PE Machine 0x8664 |
+| `LiquidWidget-1.0.3-windows-arm64-portable.exe` | 69,197,772 B | PE Machine 0xAA64（ARM64）；本机为 x64，仅校验格式与嵌入版本 |
+| `LiquidWidget-1.0.3-windows-x64-installer.msi` | 66,228,224 B | 静默安装 → `%LocalAppData%\Programs\Liquid Widget\Liquid Widget.exe`（ProductVersion 1.0.3，`--selftest` 通过）、开始菜单快捷方式存在；静默卸载后安装目录与快捷方式均被清除，无残留进程 |
+| `SHA256SUMS.txt` | — | 三个资产的 SHA-256，与本地文件逐行一致 |
+
+SHA-256：
+
+```
+80e6bbeba09449984e2a1ba7c7ae3320a1e895b0174bc52de4d87d21d6193e9a  LiquidWidget-1.0.3-windows-arm64-portable.exe
+4b1bda9cde6ed10ec11569f2a9d03b4ca55033caf87d3e3e3ea20e24a13407ea  LiquidWidget-1.0.3-windows-x64-installer.msi
+303a5eeac7d461fc85a082efc225e1e97b6d6aae36f5508a55f63ac6c94c64d6  LiquidWidget-1.0.3-windows-x64-portable.exe
+```
+
+本地按仓库规则只保留 `releases/1.0.3/LiquidWidget-1.0.3-windows-x64-portable/` 下的 x64 便携版；
+beta 目录在正式版发布后删除，不保留重复副本。

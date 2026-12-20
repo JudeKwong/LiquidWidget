@@ -82,6 +82,69 @@ public sealed class SystemMonitor
         return new SystemSample(cpu, memory, disk, down, up, uptime);
     }
 
+    private ulong[] _prevCoreIdle = Array.Empty<ulong>();
+    private ulong[] _prevCoreTotal = Array.Empty<ulong>();
+
+    /// <summary>每个逻辑核心的占用率（0–1）。读不到时返回空数组，调用方退回整体 CPU。</summary>
+    public double[] CoreUsage()
+    {
+        int cores = Math.Max(1, Environment.ProcessorCount);
+        int unit = Marshal.SizeOf<CoreTimes>();
+        int size = unit * cores;
+        IntPtr buffer = IntPtr.Zero;
+
+        try
+        {
+            buffer = Marshal.AllocHGlobal(size);
+            int status = NtQuerySystemInformation(8 /* SystemProcessorPerformanceInformation */, buffer, size, out int returned);
+            if (status != 0 || returned < unit) return Array.Empty<double>();
+
+            int count = Math.Min(cores, returned / unit);
+            if (_prevCoreIdle.Length != count)
+            {
+                _prevCoreIdle = new ulong[count];
+                _prevCoreTotal = new ulong[count];
+            }
+
+            var result = new double[count];
+            for (int i = 0; i < count; i++)
+            {
+                var info = Marshal.PtrToStructure<CoreTimes>(buffer + i * unit);
+                ulong idle = info.IdleTime;
+                ulong total = info.KernelTime + info.UserTime;
+                ulong deltaIdle = _prevCoreIdle[i] == 0 ? 0 : idle - _prevCoreIdle[i];
+                ulong deltaTotal = _prevCoreTotal[i] == 0 ? 0 : total - _prevCoreTotal[i];
+                _prevCoreIdle[i] = idle;
+                _prevCoreTotal[i] = total;
+                result[i] = deltaTotal > 0 ? Math.Clamp(1.0 - (double)deltaIdle / deltaTotal, 0, 1) : 0;
+            }
+            return result;
+        }
+        catch
+        {
+            return Array.Empty<double>();
+        }
+        finally
+        {
+            if (buffer != IntPtr.Zero) Marshal.FreeHGlobal(buffer);
+        }
+    }
+
+    [System.Runtime.InteropServices.StructLayout(System.Runtime.InteropServices.LayoutKind.Sequential)]
+    private struct CoreTimes
+    {
+        public ulong IdleTime;
+        public ulong KernelTime;
+        public ulong UserTime;
+        public ulong DpcTime;
+        public ulong InterruptTime;
+        public uint InterruptCount;
+        public uint Padding;
+    }
+
+    [DllImport("ntdll.dll")]
+    private static extern int NtQuerySystemInformation(int infoClass, IntPtr info, int length, out int returnLength);
+
     private double DiskUsage()
     {
         var now = DateTime.UtcNow;

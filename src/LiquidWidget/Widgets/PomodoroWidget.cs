@@ -1,4 +1,6 @@
 using System;
+using System.Globalization;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
@@ -8,7 +10,10 @@ using LiquidWidget.Shell;
 
 namespace LiquidWidget.Widgets;
 
-/// <summary>番茄钟：25 分钟专注 / 5 分钟休息，圆环倒计时，结束时托盘提示 + 提示音。</summary>
+/// <summary>
+/// 番茄钟：专注 / 休息圆环倒计时。运行状态写进设置，重启后接着走；
+/// 每完成一段专注就记进当日统计，供「专注统计」卡片汇总。
+/// </summary>
 public sealed class PomodoroWidget : WidgetWindow
 {
     private readonly RingProgress _ring = new() { Width = 112, Height = 112, Thickness = 7 };
@@ -22,13 +27,13 @@ public sealed class PomodoroWidget : WidgetWindow
     private double _remaining;
     private bool _running;
     private bool _isBreak;
-    private int _completedFocusSessions;
+    private DateTime _lastPersist = DateTime.MinValue;
 
     public PomodoroWidget(AppSettings settings, SettingsStore store)
         : base(WidgetId.Pomodoro, settings, store, 340, 208)
     {
         Glass.IdleIntervalMs = 250;
-        _remaining = TotalSeconds;
+        LoadState();
 
         _phaseChip.FontSize = 10;
         _phaseChip.HorizontalAlignment = HorizontalAlignment.Right;
@@ -110,6 +115,46 @@ public sealed class PomodoroWidget : WidgetWindow
         _time.Shadow = Palette.Shadow;
     }
 
+    private void LoadState()
+    {
+        var state = Settings.Pomodoro;
+        string today = Today();
+        if (!string.Equals(state.Day, today, StringComparison.Ordinal))
+        {
+            state.Day = today;
+            state.CompletedToday = 0;
+        }
+
+        _isBreak = state.IsBreak;
+        _running = state.Running;
+        _remaining = state.Remaining > 0 ? state.Remaining : TotalSeconds;
+
+        if (_running && DateTime.TryParse(state.EndsAt, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var end))
+        {
+            _endAt = end;
+            _remaining = Math.Max(0, (end - DateTime.Now).TotalSeconds);
+            if (_remaining <= 0.05) _running = false;
+        }
+        else
+        {
+            _running = false;
+        }
+    }
+
+    private void PersistState()
+    {
+        var state = Settings.Pomodoro;
+        state.Running = _running;
+        state.IsBreak = _isBreak;
+        state.Remaining = _remaining;
+        state.EndsAt = _running ? _endAt.ToString("O", CultureInfo.InvariantCulture) : "";
+        state.Day = Today();
+        Store.SaveSoon();
+        _lastPersist = DateTime.Now;
+    }
+
+    private static string Today() => DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+
     private void ToggleRunning()
     {
         if (_running)
@@ -119,16 +164,18 @@ public sealed class PomodoroWidget : WidgetWindow
         }
 
         if (_remaining <= 0.05) _remaining = TotalSeconds;
-        _endAt = DateTime.UtcNow.AddSeconds(_remaining);
+        _endAt = DateTime.Now.AddSeconds(_remaining);
         _running = true;
+        PersistState();
         UpdateDisplay();
     }
 
     private void Pause()
     {
         if (!_running) return;
-        _remaining = Math.Max(0, (_endAt - DateTime.UtcNow).TotalSeconds);
+        _remaining = Math.Max(0, (_endAt - DateTime.Now).TotalSeconds);
         _running = false;
+        PersistState();
         UpdateDisplay();
     }
 
@@ -136,7 +183,7 @@ public sealed class PomodoroWidget : WidgetWindow
     {
         _running = false;
         _remaining = TotalSeconds;
-        if (!_isBreak) _completedFocusSessions = 0;
+        PersistState();
         UpdateDisplay();
     }
 
@@ -146,8 +193,9 @@ public sealed class PomodoroWidget : WidgetWindow
     {
         if (_running)
         {
-            _remaining = Math.Max(0, (_endAt - DateTime.UtcNow).TotalSeconds);
+            _remaining = Math.Max(0, (_endAt - DateTime.Now).TotalSeconds);
             if (_remaining <= 0.01) Complete();
+            else if ((DateTime.Now - _lastPersist).TotalSeconds > 10) PersistState();
         }
         UpdateDisplay();
     }
@@ -156,8 +204,12 @@ public sealed class PomodoroWidget : WidgetWindow
     {
         _running = false;
         _remaining = 0;
-        string finished = _isBreak ? "休息结束，继续专注。" : "专注完成，休息 5 分钟。";
+
+        string finished = _isBreak
+            ? $"休息结束，开始下一轮专注（{Settings.PomodoroFocus} 分钟）。"
+            : $"专注完成，休息 {Settings.PomodoroBreak} 分钟。";
         TrayIcon.Current?.Notify("番茄钟", finished);
+        App.Notify("番茄钟", finished);
         try { System.Media.SystemSounds.Asterisk.Play(); } catch { }
 
         if (_isBreak)
@@ -166,17 +218,34 @@ public sealed class PomodoroWidget : WidgetWindow
         }
         else
         {
-            _completedFocusSessions++;
+            RecordFocus();
+            Settings.Pomodoro.CompletedToday++;
             _isBreak = true;
         }
 
         _remaining = TotalSeconds;
         if (Settings.PomodoroAutoStart)
         {
-            _endAt = DateTime.UtcNow.AddSeconds(_remaining);
+            _endAt = DateTime.Now.AddSeconds(_remaining);
             _running = true;
         }
+        PersistState();
         UpdateDisplay();
+    }
+
+    /// <summary>完成一段专注：写进当日统计，专注统计卡片会读到。</summary>
+    private void RecordFocus()
+    {
+        string today = Today();
+        var day = Settings.FocusDays.FirstOrDefault(d => d.Day == today);
+        if (day is null)
+        {
+            day = new FocusDay { Day = today };
+            Settings.FocusDays.Insert(0, day);
+            if (Settings.FocusDays.Count > 90) Settings.FocusDays.RemoveRange(90, Settings.FocusDays.Count - 90);
+        }
+        day.Minutes += Settings.PomodoroFocus;
+        day.Sessions += 1;
     }
 
     private void UpdateDisplay()
@@ -200,12 +269,13 @@ public sealed class PomodoroWidget : WidgetWindow
         else
             _status.Text = _isBreak ? "准备休息" : "准备开始";
 
+        int completed = Settings.Pomodoro.CompletedToday;
         _hint.Text = _isBreak
-            ? (_completedFocusSessions > 0 ? $"已完成 {_completedFocusSessions} 个番茄" : $"{Settings.PomodoroBreak} 分钟休息")
+            ? (completed > 0 ? $"今日已完成 {completed} 个番茄" : $"{Settings.PomodoroBreak} 分钟休息")
             : $"{Settings.PomodoroFocus} 分钟专注 · 空格开始/暂停";
     }
 
-    /// <summary>控制中心改了时长/自动开始后调用：没在计时时直接套用新时长。</summary>
+    /// <summary>设置里改了时长/自动开始后调用：没在计时时直接套用新时长。</summary>
     public void ApplySettingsValues()
     {
         if (!_running) _remaining = TotalSeconds;
@@ -223,11 +293,46 @@ public sealed class PomodoroWidget : WidgetWindow
         base.OnKeyDown(e);
     }
 
-    protected override void OnSettingsApplied() => ApplyInk();
+    protected override void OnSettingsApplied()
+    {
+        ApplyInk();
+        if (!_running) _remaining = TotalSeconds;
+        UpdateDisplay();
+    }
+
+    internal override void BuildSettingsPage(StackPanel page, SettingsUi ui)
+    {
+        page.Children.Add(ui.Section("时长", "改动即时生效；正在计时的一轮不会被重算。"));
+        page.Children.Add(ui.Number("专注", 5, 90, Settings.PomodoroFocus, "分钟", value =>
+        {
+            Settings.PomodoroFocus = value;
+            ApplySettingsValues();
+        }));
+        page.Children.Add(ui.Number("休息", 1, 30, Settings.PomodoroBreak, "分钟", value =>
+        {
+            Settings.PomodoroBreak = value;
+            ApplySettingsValues();
+        }));
+        page.Children.Add(ui.Toggle("自动开始下一轮", "专注结束自动进入休息，休息结束自动开始专注。",
+            Settings.PomodoroAutoStart, value => Settings.PomodoroAutoStart = value));
+
+        page.Children.Add(ui.Section("统计", "完成一段专注会记进「专注统计」卡片，保留 90 天。"));
+        page.Children.Add(ui.Buttons(
+            ("重置本轮", ResetSession),
+            ("清空今日记录", () =>
+            {
+                Settings.Pomodoro.CompletedToday = 0;
+                var today = Today();
+                Settings.FocusDays.RemoveAll(d => d.Day == today);
+                PersistState();
+                UpdateDisplay();
+            })));
+    }
 
     public override void Shutdown()
     {
         _tick.Stop();
+        PersistState();
         base.Shutdown();
     }
 }

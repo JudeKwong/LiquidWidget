@@ -11,6 +11,7 @@ public enum IconKind
     Sun, Moon, Cloud, Rain, Snow, Thunder, Fog, Drizzle, Check, Refresh,
     Folder, Power, ChevronDown, ChevronLeft, ChevronRight, Plus, Search, Drop, Logo,
     Calendar, Timer, Launch, Play, Pause, SkipBack, SkipForward, Music, Volume, VolumeMute, Circle, Clipboard,
+    Globe, Battery, Feed, Coin, Wifi, Stopwatch, Chart,
 }
 
 /// <summary>
@@ -208,6 +209,36 @@ public sealed class IconView : FrameworkElement
                 DrawStroke(dc, pen, "M9,17.4 V6.2 L18.4,4.4 V15.6");
                 dc.DrawEllipse(brush, null, new Point(7.2, 17.6), 2.2, 2.0);
                 dc.DrawEllipse(brush, null, new Point(16.6, 15.8), 2.2, 2.0);
+                break;
+            case IconKind.Globe:
+                DrawStroke(dc, pen, "M12,3.6 A8.4,8.4 0 1 1 11.99,3.6 Z", "M3.8,12 H20.2");
+                dc.DrawGeometry(null, pen, Geometry.Parse("M12,3.6 C8.4,6.2 8.4,17.8 12,20.4 C15.6,17.8 15.6,6.2 12,3.6 Z"));
+                break;
+            case IconKind.Battery:
+                DrawStroke(dc, pen, "M3.6,8.4 A2,2 0 0 1 5.6,6.4 H15.6 A2,2 0 0 1 17.6,8.4 V15.6 A2,2 0 0 1 15.6,17.6 H5.6 A2,2 0 0 1 3.6,15.6 Z",
+                    "M19.2,10.4 H20.4 A1,1 0 0 1 21.4,11.4 V12.6 A1,1 0 0 1 20.4,13.6 H19.2");
+                dc.DrawRectangle(brush, null, new Rect(5.6, 8.6, 8.2, 6.8));
+                break;
+            case IconKind.Feed:
+                DrawStroke(dc, pen, "M5,5.6 H19", "M5,12 H15.4", "M5,18.4 H11.6");
+                dc.DrawEllipse(brush, null, new Point(18.2, 18.2), 1.5, 1.5);
+                break;
+            case IconKind.Coin:
+                DrawStroke(dc, pen, "M12,3.8 A8.2,8.2 0 1 1 11.99,3.8 Z");
+                dc.DrawGeometry(null, pen, Geometry.Parse("M12,7.2 V16.8"));
+                DrawStroke(dc, pen, "M14.6,9.4 C14.6,8.2 13.4,7.6 12,7.6 C10.4,7.6 9.4,8.4 9.4,9.6 C9.4,11 10.6,11.5 12,11.9 C13.6,12.4 14.7,13 14.7,14.4 C14.7,15.6 13.5,16.4 12,16.4 C10.5,16.4 9.3,15.7 9.3,14.4");
+                break;
+            case IconKind.Wifi:
+                dc.DrawGeometry(null, pen, Geometry.Parse("M3.4,9.4 A13,13 0 0 1 20.6,9.4"));
+                dc.DrawGeometry(null, pen, Geometry.Parse("M6.6,13 A8.4,8.4 0 0 1 17.4,13"));
+                dc.DrawGeometry(null, pen, Geometry.Parse("M9.6,16.4 A4.2,4.2 0 0 1 14.4,16.4"));
+                dc.DrawEllipse(brush, null, new Point(12, 19.6), 1.25, 1.25);
+                break;
+            case IconKind.Stopwatch:
+                DrawStroke(dc, pen, "M12,5.8 A7,7 0 1 1 11.99,5.8 Z", "M12,9.4 V13 L14.6,14.6", "M9.6,3.2 H14.4", "M12,3.2 V5.8");
+                break;
+            case IconKind.Chart:
+                DrawStroke(dc, pen, "M4.4,19.2 H19.6", "M6.6,19.2 V13.4", "M10.6,19.2 V9.2", "M14.6,19.2 V11.6", "M18.2,19.2 V6.4");
                 break;
             case IconKind.Calendar:
                 DrawStroke(dc, pen, "M5,6 A2,2 0 0 1 7,4 H17 A2,2 0 0 1 19,6 V18 A2,2 0 0 1 17,20 H7 A2,2 0 0 1 5,18 Z", "M5,9 H19", "M8,2.6 V5.4", "M16,2.6 V5.4");

@@ -8,13 +8,18 @@ using System.Windows.Threading;
 using LiquidWidget.Controls;
 using LiquidWidget.Core;
 using LiquidWidget.Services;
+using LiquidWidget.Shell;
 
 namespace LiquidWidget.Widgets;
 
-/// <summary>系统监控卡片：CPU / 内存 / 磁盘占用 + 网络速率与一条 60 秒折线。</summary>
+/// <summary>
+/// 系统监控：CPU / 内存 / 磁盘占用、网络速率与 60 秒折线，
+/// 可选每核占用条与「占用最高的进程」。
+/// </summary>
 public sealed class SystemWidget : WidgetWindow
 {
     private readonly SystemMonitor _monitor = new();
+    private readonly ProcessMonitor _processes = new();
     private readonly TextBlock _uptime = new();
     private readonly MetricRow _cpu = new("处理器");
     private readonly MetricRow _memory = new("内存");
@@ -22,16 +27,21 @@ public sealed class SystemWidget : WidgetWindow
     private readonly TextBlock _down = new();
     private readonly TextBlock _up = new();
     private readonly Sparkline _sparkline = new();
+    private readonly Grid _cores = new() { Height = 24, Margin = new Thickness(0, 4, 0, 0) };
+    private readonly Grid _coreHost = new();
+    private readonly StackPanel _processList = new();
+    private readonly Border _processHost = new() { Margin = new Thickness(0, 4, 0, 0) };
     private readonly Queue<double> _history = new();
     private readonly DispatcherTimer _timer;
+    private readonly DispatcherTimer _processTimer;
+    private readonly List<Border> _coreBars = new();
     private double _smoothedCpu;
 
     public SystemWidget(AppSettings settings, SettingsStore store)
-        : base(WidgetId.System, settings, store, 340, 226)
+        : base(WidgetId.System, settings, store, 340, 320)
     {
         var header = new Grid { Height = 16 };
-        var title = Ui.Label("系统状态", 11, Palette.Tertiary);
-        header.Children.Add(title);
+        header.Children.Add(Ui.Label("系统状态", 11, Palette.Tertiary));
         _uptime.FontSize = 10.5;
         _uptime.HorizontalAlignment = HorizontalAlignment.Right;
         _uptime.VerticalAlignment = VerticalAlignment.Center;
@@ -41,6 +51,17 @@ public sealed class SystemWidget : WidgetWindow
         metrics.Children.Add(_cpu);
         metrics.Children.Add(_memory);
         metrics.Children.Add(_disk);
+
+        _coreHost.Children.Add(new TextBlock
+        {
+            Text = "每核",
+            FontSize = 9.5,
+            FontFamily = Ui.TextFont,
+            Foreground = Palette.Tertiary,
+            VerticalAlignment = VerticalAlignment.Top,
+        });
+        _coreHost.Children.Add(_cores);
+        _coreHost.Visibility = Visibility.Collapsed;
 
         var netRow = new Grid { Height = 16, Margin = new Thickness(0, 6, 0, 0) };
         _down.FontSize = 11;
@@ -52,28 +73,46 @@ public sealed class SystemWidget : WidgetWindow
         _sparkline.Height = 24;
         _sparkline.Margin = new Thickness(0, 2, 0, 0);
 
+        _processHost.Visibility = Visibility.Collapsed;
+        _processHost.Child = _processList;
+
         var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         Grid.SetRow(header, 0);
         Grid.SetRow(metrics, 1);
+        Grid.SetRow(_coreHost, 2);
+        Grid.SetRow(netRow, 3);
+        Grid.SetRow(_sparkline, 4);
+        Grid.SetRow(_processHost, 5);
         root.Children.Add(header);
         root.Children.Add(metrics);
-
-        var net = new StackPanel();
-        net.Children.Add(netRow);
-        net.Children.Add(_sparkline);
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-        Grid.SetRow(net, 2);
-        root.Children.Add(net);
+        root.Children.Add(_coreHost);
+        root.Children.Add(netRow);
+        root.Children.Add(_sparkline);
+        root.Children.Add(_processHost);
 
         SetContent(root);
         ApplyInk();
+        ApplyOptions();
 
         _timer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
         _timer.Tick += (_, _) => UpdateSample();
         _timer.Start();
-        IsVisibleChanged += (_, _) => { if (IsVisible) { UpdateSample(); _timer.Start(); } else _timer.Stop(); };
+
+        _processTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
+        _processTimer.Tick += (_, _) => UpdateProcesses();
+        _processTimer.Start();
+
+        IsVisibleChanged += (_, _) =>
+        {
+            if (IsVisible) { UpdateSample(); UpdateProcesses(); _timer.Start(); _processTimer.Start(); }
+            else { _timer.Stop(); _processTimer.Stop(); }
+        };
     }
 
     private void ApplyInk()
@@ -85,6 +124,12 @@ public sealed class SystemWidget : WidgetWindow
         _cpu.Bind(Palette);
         _memory.Bind(Palette);
         _disk.Bind(Palette);
+    }
+
+    private void ApplyOptions()
+    {
+        _coreHost.Visibility = Settings.SystemCores ? Visibility.Visible : Visibility.Collapsed;
+        _processHost.Visibility = Settings.SystemProcesses ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateSample()
@@ -107,6 +152,77 @@ public sealed class SystemWidget : WidgetWindow
         _history.Enqueue(sample.NetDownBytesPerSecond + sample.NetUpBytesPerSecond);
         while (_history.Count > 60) _history.Dequeue();
         _sparkline.Values = _history.ToArray();
+
+        if (Settings.SystemCores) UpdateCores();
+    }
+
+    private void UpdateCores()
+    {
+        var usage = _monitor.CoreUsage();
+        if (usage.Length == 0) return;
+
+        if (_coreBars.Count != usage.Length)
+        {
+            _cores.Children.Clear();
+            _coreBars.Clear();
+            _cores.ColumnDefinitions.Clear();
+            for (int i = 0; i < usage.Length; i++)
+            {
+                _cores.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+                var track = new Border
+                {
+                    Background = Palette.Track,
+                    CornerRadius = new CornerRadius(2),
+                    Margin = new Thickness(1, 0, 1, 0),
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Height = 18,
+                };
+                var bar = new Border
+                {
+                    Background = Palette.Accent,
+                    CornerRadius = new CornerRadius(2),
+                    HorizontalAlignment = HorizontalAlignment.Stretch,
+                    VerticalAlignment = VerticalAlignment.Bottom,
+                    Height = 2,
+                    Margin = new Thickness(1, 0, 1, 0),
+                };
+                var cell = new Grid { Height = 20, Margin = new Thickness(0, 2, 0, 0) };
+                cell.Children.Add(track);
+                cell.Children.Add(bar);
+                Grid.SetColumn(cell, i);
+                _cores.Children.Add(cell);
+                _coreBars.Add(bar);
+            }
+        }
+
+        for (int i = 0; i < usage.Length && i < _coreBars.Count; i++)
+        {
+            _coreBars[i].Height = Math.Max(2, 18 * usage[i]);
+            _coreBars[i].Background = usage[i] > 0.85 ? Palette.Danger : Palette.Accent;
+        }
+    }
+
+    private void UpdateProcesses()
+    {
+        if (!Settings.SystemProcesses) return;
+        _processList.Children.Clear();
+        var top = _processes.Sample(3);
+        if (top.Count == 0)
+        {
+            _processList.Children.Add(Ui.Label("采样中…", 9.5, Palette.Tertiary));
+            return;
+        }
+
+        foreach (var usage in top)
+        {
+            var row = new Grid { Height = 15 };
+            var name = Ui.Label(usage.Name.Length > 16 ? usage.Name[..16] : usage.Name, 9.5, Palette.Secondary);
+            var percent = Ui.Label(usage.CpuPercent.ToString("0.0", CultureInfo.InvariantCulture) + "%", 9.5, Palette.Tertiary);
+            percent.HorizontalAlignment = HorizontalAlignment.Right;
+            row.Children.Add(name);
+            row.Children.Add(percent);
+            _processList.Children.Add(row);
+        }
     }
 
     private static string FormatRate(double bytesPerSecond)
@@ -114,6 +230,37 @@ public sealed class SystemWidget : WidgetWindow
         if (bytesPerSecond < 1024) return $"{bytesPerSecond:0} B/s";
         if (bytesPerSecond < 1024 * 1024) return (bytesPerSecond / 1024).ToString("0.0", CultureInfo.InvariantCulture) + " KB/s";
         return (bytesPerSecond / 1024 / 1024).ToString("0.00", CultureInfo.InvariantCulture) + " MB/s";
+    }
+
+    protected override void OnSettingsApplied()
+    {
+        ApplyInk();
+        ApplyOptions();
+    }
+
+    internal override void BuildSettingsPage(StackPanel page, SettingsUi ui)
+    {
+        page.Children.Add(ui.Section("显示项", "卡片会随内容自动长高，尺寸档仍然生效。"));
+        page.Children.Add(ui.Toggle("每核 CPU 占用", "每个逻辑核心一根细条，超过 85% 变红。",
+            Settings.SystemCores, value =>
+            {
+                Settings.SystemCores = value;
+                ApplyOptions();
+            }));
+        page.Children.Add(ui.Toggle("占用最高的进程", "每 2 秒采样一次，取 CPU 占用前三名。",
+            Settings.SystemProcesses, value =>
+            {
+                Settings.SystemProcesses = value;
+                ApplyOptions();
+            }));
+        page.Children.Add(ui.Note("温度与显卡占用需要额外的驱动/WMI 组件，本版本不引入第三方依赖，所以没有做。"));
+    }
+
+    public override void Shutdown()
+    {
+        _timer.Stop();
+        _processTimer.Stop();
+        base.Shutdown();
     }
 
     /// <summary>一行指标：名称 + 百分比 + 玻璃进度条。</summary>

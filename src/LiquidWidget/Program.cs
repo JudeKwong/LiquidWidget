@@ -1,6 +1,7 @@
 using System;
 using System.Runtime.InteropServices;
 using System.Threading;
+using System.Windows.Media;
 using LiquidGlass;
 
 namespace LiquidWidget;
@@ -12,7 +13,7 @@ namespace LiquidWidget;
 internal static class Program
 {
     internal const string AppDisplayName = "Liquid Widget";
-    internal const string VersionText = "1.0.2";
+    internal const string VersionText = "1.0.3";
     internal const string MutexName = @"Local\LiquidWidget.SingleInstance";
     internal const string ShowEventName = @"Local\LiquidWidget.Show";
 
@@ -50,8 +51,31 @@ internal static class Program
             return 0;
         }
 
+        // 硬件加速必须在创建任何窗口之前决定：关掉时整个 WPF 渲染管线走软件。
+        bool hardware = WantsHardwareAcceleration(args);
+        Core.GpuInfo.SetEnabled(hardware, applyToProcess: true);
+
         var app = new App(args);
         return app.Run();
+    }
+
+    /// <summary>读设置里的硬件加速开关；--safe-render 强制走软件渲染（排障用）。</summary>
+    private static bool WantsHardwareAcceleration(string[] args)
+    {
+        if (HasFlag(args, "--safe-render")) return false;
+        try
+        {
+            var path = Core.SettingsStore.FilePath;
+            if (!System.IO.File.Exists(path)) return true;
+            using var document = System.Text.Json.JsonDocument.Parse(System.IO.File.ReadAllText(path));
+            if (document.RootElement.TryGetProperty("HardwareAcceleration", out var value))
+                return value.ValueKind != System.Text.Json.JsonValueKind.False;
+        }
+        catch
+        {
+            // 配置损坏时按默认（开启硬件加速）处理。
+        }
+        return true;
     }
 
     private static bool HasFlag(string[] args, string flag)
