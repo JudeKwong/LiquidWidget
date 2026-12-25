@@ -318,6 +318,10 @@ aeda49e9adebadf4de7e7685639f86c9ae0f2a7c098046274ef53a063d63d092  LiquidWidget-1
 本地按仓库规则只保留 `releases/1.0.4/LiquidWidget-1.0.4-windows-x64-portable/` 下的 x64 便携版；
 beta 目录在正式版发布后删除。
 
+上传后核对（`gh release view v1.0.4`）：4 个资产均为 `uploaded`，字节数与本地逐一相同
+（x64 73,059,194 / arm64 69,261,795 / MSI 66,293,760 / SHA256SUMS 336）；Release 非 draft、非 prerelease，
+已标记为 Latest，tag `v1.0.4` 指向提交 `a7054be`。
+
 ### 本版明确未做
 
 - GPU 计算着色器（HLSL/D3D11 compute）版折射
