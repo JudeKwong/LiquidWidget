@@ -12,6 +12,7 @@ public enum IconKind
     Folder, Power, ChevronDown, ChevronLeft, ChevronRight, Plus, Search, Drop, Logo,
     Calendar, Timer, Launch, Play, Pause, SkipBack, SkipForward, Music, Volume, VolumeMute, Circle, Clipboard,
     Globe, Battery, Feed, Coin, Wifi, Stopwatch, Chart,
+    Hourglass, Repeat, Download, Camera, Users, Toggle, Bell,
 }
 
 /// <summary>
@@ -239,6 +240,33 @@ public sealed class IconView : FrameworkElement
                 break;
             case IconKind.Chart:
                 DrawStroke(dc, pen, "M4.4,19.2 H19.6", "M6.6,19.2 V13.4", "M10.6,19.2 V9.2", "M14.6,19.2 V11.6", "M18.2,19.2 V6.4");
+                break;
+            case IconKind.Hourglass:
+                DrawStroke(dc, pen, "M6.4,4.2 H17.6", "M6.4,19.8 H17.6",
+                    "M7.6,4.2 C7.6,9 10.2,10.6 12,12 C13.8,10.6 16.4,9 16.4,4.2",
+                    "M7.6,19.8 C7.6,15 10.2,13.4 12,12 C13.8,13.4 16.4,15 16.4,19.8");
+                break;
+            case IconKind.Repeat:
+                DrawStroke(dc, pen, "M17.4,3.8 L20.4,6.8 L17.4,9.8", "M20.4,6.8 H8.4 A4.8,4.8 0 0 0 3.6,11.6",
+                    "M6.6,20.2 L3.6,17.2 L6.6,14.2", "M3.6,17.2 H15.6 A4.8,4.8 0 0 0 20.4,12.4");
+                break;
+            case IconKind.Download:
+                DrawStroke(dc, pen, "M12,3.6 V15.2", "M7.4,10.8 L12,15.4 L16.6,10.8", "M4.4,19.6 H19.6");
+                break;
+            case IconKind.Camera:
+                DrawStroke(dc, pen, "M4,8 A1.8,1.8 0 0 1 5.8,6.2 H8 L9.6,4 H14.4 L16,6.2 H18.2 A1.8,1.8 0 0 1 20,8 V17 A1.8,1.8 0 0 1 18.2,18.8 H5.8 A1.8,1.8 0 0 1 4,17 Z");
+                dc.DrawEllipse(null, pen, new Point(12, 12.2), 3.4, 3.4);
+                break;
+            case IconKind.Users:
+                DrawStroke(dc, pen, "M9,10.4 A3,3 0 1 1 9.01,10.4 Z", "M3.6,19.2 C3.6,15.8 6,14.2 9,14.2 C12,14.2 14.4,15.8 14.4,19.2",
+                    "M15.4,4.4 A2.8,2.8 0 0 1 15.4,9.8", "M17,14.4 C19.2,14.7 20.6,16.2 20.6,19.2");
+                break;
+            case IconKind.Toggle:
+                DrawStroke(dc, pen, "M7,7.4 H17 A4.6,4.6 0 0 1 17,16.6 H7 A4.6,4.6 0 0 1 7,7.4 Z");
+                dc.DrawEllipse(brush, null, new Point(16.4, 12), 2.6, 2.6);
+                break;
+            case IconKind.Bell:
+                DrawStroke(dc, pen, "M6.4,16.6 V10.8 A5.6,5.6 0 0 1 17.6,10.8 V16.6 L19.4,18.6 H4.6 Z", "M10.2,20.6 A2.2,2.2 0 0 0 13.8,20.6");
                 break;
             case IconKind.Calendar:
                 DrawStroke(dc, pen, "M5,6 A2,2 0 0 1 7,4 H17 A2,2 0 0 1 19,6 V18 A2,2 0 0 1 17,20 H7 A2,2 0 0 1 5,18 Z", "M5,9 H19", "M8,2.6 V5.4", "M16,2.6 V5.4");

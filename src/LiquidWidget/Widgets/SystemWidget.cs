@@ -24,6 +24,10 @@ public sealed class SystemWidget : WidgetWindow
     private readonly MetricRow _cpu = new("处理器");
     private readonly MetricRow _memory = new("内存");
     private readonly MetricRow _disk = new("磁盘");
+    private readonly MetricRow _gpu = new("显卡");
+    private readonly GpuMonitor _gpuMonitor = new();
+    private readonly ThermalMonitor _thermalMonitor = new();
+    private readonly TextBlock _thermalText = new() { FontSize = 10.5, Margin = new Thickness(0, 2, 0, 0), Visibility = Visibility.Collapsed };
     private readonly TextBlock _down = new();
     private readonly TextBlock _up = new();
     private readonly Sparkline _sparkline = new();
@@ -51,6 +55,8 @@ public sealed class SystemWidget : WidgetWindow
         metrics.Children.Add(_cpu);
         metrics.Children.Add(_memory);
         metrics.Children.Add(_disk);
+        metrics.Children.Add(_gpu);
+        metrics.Children.Add(_thermalText);
 
         _coreHost.Children.Add(new TextBlock
         {
@@ -124,12 +130,15 @@ public sealed class SystemWidget : WidgetWindow
         _cpu.Bind(Palette);
         _memory.Bind(Palette);
         _disk.Bind(Palette);
+        _gpu.Bind(Palette);
+        _thermalText.Foreground = Palette.Secondary;
     }
 
     private void ApplyOptions()
     {
         _coreHost.Visibility = Settings.SystemCores ? Visibility.Visible : Visibility.Collapsed;
         _processHost.Visibility = Settings.SystemProcesses ? Visibility.Visible : Visibility.Collapsed;
+        _gpu.Visibility = Settings.SystemGpu ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateSample()
@@ -140,6 +149,16 @@ public sealed class SystemWidget : WidgetWindow
         _cpu.Set(_smoothedCpu);
         _memory.Set(sample.Memory);
         _disk.Set(sample.Disk);
+        if (Settings.SystemGpu && _gpuMonitor.Sample() is { } gpu) _gpu.Set(gpu / 100.0);
+        if (_thermalMonitor.Sample() is { } celsius)
+        {
+            _thermalText.Text = $"热区温度 {celsius:0.0}°C（ACPI 热区，不是每核传感器）";
+            _thermalText.Visibility = Visibility.Visible;
+        }
+        else
+        {
+            _thermalText.Visibility = Visibility.Collapsed;
+        }
 
         _down.Text = "↓ " + FormatRate(sample.NetDownBytesPerSecond);
         _up.Text = "↑ " + FormatRate(sample.NetUpBytesPerSecond);
@@ -253,6 +272,12 @@ public sealed class SystemWidget : WidgetWindow
                 Settings.SystemProcesses = value;
                 ApplyOptions();
             }));
+        page.Children.Add(ui.Toggle("GPU 总占用", "通过 PDH 英文计数器汇总所有 GPU 引擎利用率；读不到时这一行不显示。",
+            Settings.SystemGpu, value =>
+            {
+                Settings.SystemGpu = value;
+                ApplyOptions();
+            }));
         page.Children.Add(ui.Note("温度与显卡占用需要额外的驱动/WMI 组件，本版本不引入第三方依赖，所以没有做。"));
     }
 
@@ -260,6 +285,8 @@ public sealed class SystemWidget : WidgetWindow
     {
         _timer.Stop();
         _processTimer.Stop();
+        _gpuMonitor.Dispose();
+        _thermalMonitor.Dispose();
         base.Shutdown();
     }
 

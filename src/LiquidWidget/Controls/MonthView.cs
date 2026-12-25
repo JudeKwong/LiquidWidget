@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Windows;
 using System.Windows.Media;
@@ -20,6 +21,10 @@ public sealed class MonthView : FrameworkElement
         nameof(Today), typeof(DateTime), typeof(MonthView),
         new FrameworkPropertyMetadata(DateTime.Today, FrameworkPropertyMetadataOptions.AffectsRender));
 
+    public static readonly DependencyProperty EventDatesProperty = DependencyProperty.Register(
+        nameof(EventDates), typeof(HashSet<DateTime>), typeof(MonthView),
+        new FrameworkPropertyMetadata(null, FrameworkPropertyMetadataOptions.AffectsRender));
+
     private static readonly string[] Weekdays = { "一", "二", "三", "四", "五", "六", "日" };
 
     public DateTime Month
@@ -32,6 +37,13 @@ public sealed class MonthView : FrameworkElement
     {
         get => (DateTime)GetValue(TodayProperty);
         set => SetValue(TodayProperty, value);
+    }
+
+    /// <summary>有日程的日期：在日期格下方画一个强调色小点。</summary>
+    public HashSet<DateTime>? EventDates
+    {
+        get => (HashSet<DateTime>?)GetValue(EventDatesProperty);
+        set => SetValue(EventDatesProperty, value);
     }
 
     public MonthView()
@@ -95,6 +107,12 @@ public sealed class MonthView : FrameworkElement
             var text = Label(dayNumber.ToString(CultureInfo.InvariantCulture), 11.5, brush, ppd,
                 isToday ? FontWeights.SemiBold : FontWeights.Normal);
             dc.DrawText(text, new Point(cx - text.WidthIncludingTrailingWhitespace / 2, cy - text.Height / 2));
+
+            if (EventDates is { } events && events.Contains(date.Date))
+            {
+                dc.DrawEllipse(isToday ? ink.Knob : ink.Accent, null,
+                    new Point(cx, cy + cellHeight * 0.30), 1.8, 1.8);
+            }
         }
     }
 

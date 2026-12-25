@@ -89,7 +89,7 @@ public sealed class FinanceWidget : WidgetWindow
         _cts?.Cancel();
         _cts = new CancellationTokenSource();
 
-        var quotes = await _service.FetchAsync(Settings.FinanceBase, Settings.FinanceTargets, Settings.FinanceCrypto, _cts.Token);
+        var quotes = await _service.FetchAsync(Settings.FinanceBase, Settings.FinanceTargets, Settings.FinanceCrypto, _cts.Token, Settings.FinanceCoins);
         _loading = false;
         if (quotes.Count == 0)
         {
@@ -137,6 +137,33 @@ public sealed class FinanceWidget : WidgetWindow
         }
 
         _status.Text = DateTime.Now.ToString("HH:mm") + " 更新";
+        CheckAlert(quotes);
+    }
+
+    /// <summary>价格提醒：格式 "BTC&gt;100000" 或 "USD/CNY&lt;7.0"，同一天只提醒一次。</summary>
+    private void CheckAlert(List<Quote> quotes)
+    {
+        string rule = (Settings.FinanceAlert ?? "").Trim();
+        if (rule.Length == 0) return;
+        string today = DateTime.Today.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        if (Settings.FinanceAlertDay == today) return;
+
+        int separator = rule.IndexOfAny(new[] { '>', '<' });
+        if (separator <= 0 || separator + 1 >= rule.Length) return;
+        string label = rule[..separator].Trim();
+        char op = rule[separator];
+        if (!double.TryParse(rule[(separator + 1)..].Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out double threshold)) return;
+
+        var quote = quotes.FirstOrDefault(q => string.Equals(q.Label, label, StringComparison.OrdinalIgnoreCase));
+        if (quote is null) return;
+        string numeric = new string(quote.Value.Where(c => char.IsDigit(c) || c == '.' || c == '-').ToArray());
+        if (!double.TryParse(numeric, NumberStyles.Float, CultureInfo.InvariantCulture, out double value)) return;
+        bool hit = op == '>' ? value > threshold : value < threshold;
+        if (!hit) return;
+
+        Settings.FinanceAlertDay = today;
+        Store.SaveSoon();
+        App.Notify("汇率提醒", $"{quote.Label} 当前 {quote.Value}（规则 {rule}）");
     }
 
     internal override void BuildSettingsPage(StackPanel page, SettingsUi ui)
@@ -158,6 +185,16 @@ public sealed class FinanceWidget : WidgetWindow
                 Settings.FinanceCrypto = value;
                 _ = LoadAsync();
             }));
+        page.Children.Add(ui.Text("加密币种（CoinGecko id）", Settings.FinanceCoins, value =>
+        {
+            Settings.FinanceCoins = value.ToLowerInvariant();
+            _ = LoadAsync();
+        }, "bitcoin,ethereum,solana"));
+        page.Children.Add(ui.Text("价格提醒", Settings.FinanceAlert, value =>
+        {
+            Settings.FinanceAlert = value.Trim();
+            Settings.FinanceAlertDay = "";
+        }, "BTC>100000 或 USD/CNY<7.0"));
     }
 
     public override void Shutdown()

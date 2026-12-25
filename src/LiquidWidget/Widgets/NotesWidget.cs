@@ -2,8 +2,10 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
+using System.Text;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Documents;
 using System.Windows.Media;
 using System.Windows.Threading;
 using LiquidWidget.Controls;
@@ -13,8 +15,7 @@ using LiquidWidget.Shell;
 namespace LiquidWidget.Widgets;
 
 /// <summary>
-/// 便签：最多 8 个页签，各自自动保存；文本里的文件拖进来会记下路径。
-/// 页签名称在卡片设置里改，新增/删除也在那里。
+/// 便签：最多 8 个页签，可固定、可搜索；每个页签可切 Markdown 预览；正文自动保存，可把文件拖进来。
 /// </summary>
 public sealed class NotesWidget : WidgetWindow
 {
@@ -23,12 +24,16 @@ public sealed class NotesWidget : WidgetWindow
     private readonly TextBlock _status;
     private readonly TextBlock _count;
     private readonly StackPanel _tabs = new();
+    private readonly StackPanel _previewHost = new();
+    private readonly TextBox _search;
+    private readonly GlassButton _previewButton = new() { Height = 22, Pad = 7, TextSize = 9.5, Variant = GlassButtonVariant.Ghost, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center, Margin = new Thickness(0, 0, 28, 0) };
     private readonly DispatcherTimer _saveTimer;
     private bool _loaded;
     private bool _switching;
+    private bool _previewVisible;
 
     public NotesWidget(AppSettings settings, SettingsStore store)
-        : base(WidgetId.Notes, settings, store, 340, 268)
+        : base(WidgetId.Notes, settings, store, 340, 300)
     {
         var title = Ui.Label("便签", 11.5, Palette.Secondary);
         _status = Ui.Label("", 10, Palette.Tertiary);
@@ -38,6 +43,24 @@ public sealed class NotesWidget : WidgetWindow
         header.Children.Add(title);
         header.Children.Add(_status);
 
+        var searchRow = new Grid { Height = 26, Margin = new Thickness(0, 4, 0, 0) };
+        searchRow.Children.Add(new GlassSurface { CornerRadius = 13 });
+        _search = new TextBox
+        {
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(10, 0, 8, 0),
+            FontSize = 10.5,
+            FontFamily = Ui.TextFont,
+            Foreground = Palette.Primary,
+            CaretBrush = Palette.Accent,
+            SelectionBrush = Palette.Accent,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(_search, "搜索便签");
+        _search.TextChanged += (_, _) => BuildTabs();
+        searchRow.Children.Add(_search);
+
         var tabRow = new Grid { Height = 26, Margin = new Thickness(0, 4, 0, 0) };
         var tabScroller = new ScrollViewer
         {
@@ -45,10 +68,14 @@ public sealed class NotesWidget : WidgetWindow
             VerticalScrollBarVisibility = ScrollBarVisibility.Disabled,
             Focusable = false,
             Content = _tabs,
-            Margin = new Thickness(0, 0, 28, 0),
+            Margin = new Thickness(0, 0, 64, 0),
         };
         _tabs.Orientation = Orientation.Horizontal;
         tabRow.Children.Add(tabScroller);
+
+        _previewButton.Click += (_, _) => TogglePreview();
+        System.Windows.Automation.AutomationProperties.SetName(_previewButton, "切换 Markdown 预览");
+        tabRow.Children.Add(_previewButton);
 
         var addTab = new GlassButton
         {
@@ -93,12 +120,13 @@ public sealed class NotesWidget : WidgetWindow
 
         _placeholder = new TextBlock
         {
-            Text = "记点什么…（自动保存，可拖文件进来）",
-            FontSize = 12.5,
+            Text = "记点什么…（自动保存，可拖文件进来；支持 # 标题、**粗体**、- 列表）",
+            FontSize = 11,
             Foreground = Palette.Tertiary,
             Margin = new Thickness(2, 7, 0, 0),
             IsHitTestVisible = false,
             VerticalAlignment = VerticalAlignment.Top,
+            TextWrapping = TextWrapping.Wrap,
         };
 
         _editor.TextChanged += OnTextChanged;
@@ -112,17 +140,22 @@ public sealed class NotesWidget : WidgetWindow
         var editorLayer = new Grid();
         editorLayer.Children.Add(_placeholder);
         editorLayer.Children.Add(_editor);
+        editorLayer.Children.Add(_previewHost);
+        _previewHost.Visibility = Visibility.Collapsed;
 
         var root = new Grid();
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Grid.SetRow(header, 0);
-        Grid.SetRow(tabRow, 1);
-        Grid.SetRow(editorLayer, 2);
-        Grid.SetRow(_count, 3);
+        Grid.SetRow(searchRow, 1);
+        Grid.SetRow(tabRow, 2);
+        Grid.SetRow(editorLayer, 3);
+        Grid.SetRow(_count, 4);
         root.Children.Add(header);
+        root.Children.Add(searchRow);
         root.Children.Add(tabRow);
         root.Children.Add(editorLayer);
         root.Children.Add(_count);
@@ -148,15 +181,22 @@ public sealed class NotesWidget : WidgetWindow
         _placeholder.Foreground = Palette.Tertiary;
         _status.Foreground = Palette.Tertiary;
         _count.Foreground = Palette.Tertiary;
+        _search.Foreground = Palette.Primary;
+        _search.CaretBrush = Palette.Accent;
     }
 
     private void BuildTabs()
     {
         _tabs.Children.Clear();
+        string query = _search.Text?.Trim() ?? "";
         for (int i = 0; i < Settings.NotesTabs.Count; i++)
         {
-            int index = i;
             var tab = Settings.NotesTabs[i];
+            if (query.Length > 0 &&
+                !(tab.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                  (tab.Text ?? "").Contains(query, StringComparison.OrdinalIgnoreCase))) continue;
+
+            var captured = tab;
             var button = new GlassButton
             {
                 Text = tab.Title,
@@ -164,17 +204,23 @@ public sealed class NotesWidget : WidgetWindow
                 Pad = 9,
                 TextSize = 10.5,
                 Margin = new Thickness(0, 0, 4, 0),
-                Variant = i == Settings.NotesActive ? GlassButtonVariant.Primary : GlassButtonVariant.Ghost,
+                Variant = ReferenceEquals(tab, Active) ? GlassButtonVariant.Primary : GlassButtonVariant.Ghost,
             };
             System.Windows.Automation.AutomationProperties.SetName(button, "便签页签 " + tab.Title);
-            button.Click += (_, _) => SwitchTo(index);
+            button.Click += (_, _) => SwitchTo(captured);
             _tabs.Children.Add(button);
+        }
+
+        if (query.Length > 0 && _tabs.Children.Count == 0)
+        {
+            _tabs.Children.Add(Ui.Label("没有匹配的页签", 10, Palette.Tertiary));
         }
     }
 
-    private void SwitchTo(int index)
+    private void SwitchTo(NoteTab tab)
     {
-        if (index == Settings.NotesActive) return;
+        int index = Settings.NotesTabs.IndexOf(tab);
+        if (index < 0 || index == Settings.NotesActive) return;
         Commit();
         _switching = true;
         Settings.NotesActive = index;
@@ -188,6 +234,88 @@ public sealed class NotesWidget : WidgetWindow
         _editor.Text = Active.Text ?? "";
         UpdatePlaceholder();
         UpdateCount();
+        UpdatePreviewMode();
+    }
+
+    private void UpdatePreviewMode()
+    {
+        _previewVisible = Active.Preview;
+        _previewButton.Text = _previewVisible ? "编辑" : "预览";
+        _editor.Visibility = _previewVisible ? Visibility.Collapsed : Visibility.Visible;
+        _placeholder.Visibility = Visibility.Collapsed;
+        _previewHost.Visibility = _previewVisible ? Visibility.Visible : Visibility.Collapsed;
+        _count.Text = _previewVisible ? "" : (string.IsNullOrEmpty(_editor.Text) ? "" : $"{_editor.Text.Length} 字");
+        if (!_previewVisible)
+        {
+            UpdatePlaceholder();
+            return;
+        }
+
+        _previewHost.Children.Clear();
+        _previewHost.Children.Add(RenderMarkdown(Active.Text ?? ""));
+    }
+
+    private void TogglePreview()
+    {
+        Commit();
+        Active.Preview = !Active.Preview;
+        Store.SaveSoon();
+        UpdatePreviewMode();
+    }
+
+    private TextBlock RenderMarkdown(string text)
+    {
+        var block = new TextBlock
+        {
+            FontFamily = Ui.TextFont,
+            FontSize = 12.5,
+            Foreground = Palette.Primary,
+            TextWrapping = TextWrapping.Wrap,
+            LineHeight = 19,
+            Margin = new Thickness(0, 4, 0, 0),
+        };
+        var lines = text.Replace("\r", "").Split('\n');
+        foreach (var raw in lines)
+        {
+            string line = raw.TrimEnd();
+            bool heading = line.StartsWith("# ", StringComparison.Ordinal);
+            bool sub = line.StartsWith("## ", StringComparison.Ordinal);
+            bool bullet = line.StartsWith("- ", StringComparison.Ordinal) || line.StartsWith("* ", StringComparison.Ordinal);
+            if (heading) line = line[2..];
+            else if (sub) line = line[3..];
+            else if (bullet) line = "• " + line[2..];
+
+            var paragraph = new Span();
+            AddInline(paragraph, line, heading || sub, heading ? 16 : sub ? 13.5 : 12.5);
+            if (heading || sub) paragraph.FontWeight = FontWeights.SemiBold;
+            if (heading) paragraph.FontSize = 16;
+            block.Inlines.Add(paragraph);
+            block.Inlines.Add(new LineBreak());
+        }
+        return block;
+    }
+
+    private void AddInline(Span target, string text, bool large, double size)
+    {
+        int index = 0;
+        while (index < text.Length)
+        {
+            int bold = text.IndexOf("**", index, StringComparison.Ordinal);
+            if (bold < 0)
+            {
+                target.Inlines.Add(new Run(text[index..]) { FontSize = large ? size : 12.5 });
+                break;
+            }
+            if (bold > index) target.Inlines.Add(new Run(text[index..bold]) { FontSize = large ? size : 12.5 });
+            int close = text.IndexOf("**", bold + 2, StringComparison.Ordinal);
+            if (close < 0)
+            {
+                target.Inlines.Add(new Run(text[bold..]) { FontSize = large ? size : 12.5 });
+                break;
+            }
+            target.Inlines.Add(new Bold(new Run(text[(bold + 2)..close]) { FontSize = large ? size : 12.5 }));
+            index = close + 2;
+        }
     }
 
     private void AddTab()
@@ -236,11 +364,12 @@ public sealed class NotesWidget : WidgetWindow
     private void UpdatePlaceholder()
     {
         bool empty = string.IsNullOrEmpty(_editor.Text);
-        _placeholder.Visibility = empty && !_editor.IsKeyboardFocused ? Visibility.Visible : Visibility.Collapsed;
+        _placeholder.Visibility = empty && !_editor.IsKeyboardFocused && !_previewVisible ? Visibility.Visible : Visibility.Collapsed;
     }
 
     private void UpdateCount()
     {
+        if (_previewVisible) return;
         int count = _editor.Text?.Length ?? 0;
         _count.Text = count == 0 ? "" : $"{count} 字";
     }
@@ -266,13 +395,28 @@ public sealed class NotesWidget : WidgetWindow
 
     internal override void BuildSettingsPage(StackPanel page, SettingsUi ui)
     {
-        page.Children.Add(ui.Section("页签", "最多 8 个，各自保存。"));
+        page.Children.Add(ui.Section("页签", "最多 8 个，各自保存。搜索框按名称或正文过滤页签。"));
         page.Children.Add(ui.Text("当前页签名称", Active.Title, value =>
         {
             if (string.IsNullOrWhiteSpace(value)) return;
             Active.Title = value.Length > 12 ? value[..12] : value;
             BuildTabs();
         }, "例如 工作 / 购物"));
+
+        page.Children.Add(ui.Toggle("固定当前页签", "固定的页签会挪到最前面。",
+            Active.Pinned, value =>
+            {
+                Active.Pinned = value;
+                if (value)
+                {
+                    var tab = Active;
+                    Settings.NotesTabs.Remove(tab);
+                    Settings.NotesTabs.Insert(0, tab);
+                    Settings.NotesActive = 0;
+                }
+                Store.SaveSoon();
+                BuildTabs();
+            }));
 
         page.Children.Add(ui.Buttons(
             ("新建页签", AddTab),
@@ -284,8 +428,25 @@ public sealed class NotesWidget : WidgetWindow
                 LoadActive();
                 BuildTabs();
                 Store.SaveSoon();
+            }),
+            ("导出当前页签", () =>
+            {
+                Commit();
+                var dialog = new Microsoft.Win32.SaveFileDialog
+                {
+                    Title = "导出便签",
+                    FileName = Active.Title + ".md",
+                    Filter = "Markdown|*.md|文本|*.txt",
+                };
+                if (dialog.ShowDialog(this) != true) return;
+                try
+                {
+                    File.WriteAllText(dialog.FileName, Active.Text ?? "", new UTF8Encoding(false));
+                    Store.SaveSoon();
+                }
+                catch { }
             })));
 
-        page.Children.Add(ui.Note("把文件拖进编辑器会写入文件名；正文过长时滚动条自动隐藏，键盘仍可翻页。"));
+        page.Children.Add(ui.Note("页签右上角的「预览」按钮切换 Markdown 预览（# 标题、**粗体**、- 列表）；把文件拖进编辑器会写入文件名。"));
     }
 }

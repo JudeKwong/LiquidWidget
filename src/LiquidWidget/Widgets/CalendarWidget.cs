@@ -1,5 +1,7 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
+using System.Threading;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -22,6 +24,8 @@ public sealed class CalendarWidget : WidgetWindow
     private DateTime _month;
     private DateTime _knownToday;
     private List<IcsEvent> _events = new();
+    private CancellationTokenSource? _cts;
+    private string _lastReminded = "";
 
     public CalendarWidget(AppSettings settings, SettingsStore store)
         : base(WidgetId.Calendar, settings, store, 340, 316)
@@ -127,11 +131,47 @@ public sealed class CalendarWidget : WidgetWindow
             LoadEvents();
         }
         UpdateLabels();
+        CheckReminder();
     }
 
     private void LoadEvents()
     {
-        _events = IcsService.Upcoming(Settings.CalendarIcsPath, 3);
+        _ = LoadEventsAsync();
+    }
+
+    private async System.Threading.Tasks.Task LoadEventsAsync()
+    {
+        var sources = new List<string>();
+        if (!string.IsNullOrWhiteSpace(Settings.CalendarIcsPath)) sources.Add(Settings.CalendarIcsPath);
+        foreach (var source in Settings.CalendarSources ?? Array.Empty<string>())
+            if (!string.IsNullOrWhiteSpace(source)) sources.Add(source);
+        if (sources.Count == 0)
+        {
+            _events = new List<IcsEvent>();
+            _monthView.EventDates = new HashSet<DateTime>();
+            UpdateLabels();
+            return;
+        }
+
+        _cts?.Cancel();
+        _cts = new CancellationTokenSource();
+        var events = await IcsService.FetchAllAsync(sources, 8, _cts.Token);
+        _events = events;
+        _monthView.EventDates = new HashSet<DateTime>(events.Select(e => e.Start.Date));
+        UpdateLabels();
+        CheckReminder();
+    }
+
+    private void CheckReminder()
+    {
+        if (_events.Count == 0) return;
+        var next = _events.FirstOrDefault(e => e.Start >= DateTime.Now);
+        if (next is null) return;
+        var delta = next.Start - DateTime.Now;
+        string key = next.Start.Ticks + "|" + next.Title;
+        if (delta.TotalMinutes > 15 || _lastReminded == key) return;
+        _lastReminded = key;
+        App.Notify("日程提醒", $"{next.When()} · {next.Title}");
     }
 
     private void UpdateLabels()
@@ -173,7 +213,7 @@ public sealed class CalendarWidget : WidgetWindow
                 UpdateLabels();
             }));
 
-        page.Children.Add(ui.Section("日程（ICS）", "只读本地文件里的 VEVENT，不展开重复日程。"));
+        page.Children.Add(ui.Section("日程（ICS）", "只读 VEVENT，不展开重复日程；支持本地 .ics 与 https 订阅链接（Outlook 发布日历）。"));
         page.Children.Add(ui.Text("文件路径", Settings.CalendarIcsPath, value =>
         {
             Settings.CalendarIcsPath = value;
@@ -201,11 +241,19 @@ public sealed class CalendarWidget : WidgetWindow
                 LoadEvents();
                 UpdateLabels();
             })));
+        page.Children.Add(ui.Multiline("额外日历源（每行一个）",
+            string.Join("\n", Settings.CalendarSources ?? Array.Empty<string>()),
+            value =>
+            {
+                Settings.CalendarSources = value.Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                LoadEvents();
+            }));
     }
 
     public override void Shutdown()
     {
         _clock.Stop();
+        _cts?.Cancel();
         base.Shutdown();
     }
 }

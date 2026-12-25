@@ -225,6 +225,57 @@ public sealed class SettingsUi
         return panel;
     }
 
+    /// <summary>多行文本（每行一个来源/地址），带「保存」按钮。</summary>
+    public Grid Multiline(string label, string value, Action<string> commit, double height = 70)
+    {
+        var panel = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(18) });
+        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(height) });
+        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+
+        var name = Ui.Label(label, 11, _ink.Secondary);
+        Grid.SetRow(name, 0);
+        panel.Children.Add(name);
+
+        var box = new TextBox
+        {
+            Text = value,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(10, 6, 10, 6),
+            FontSize = 11,
+            FontFamily = Ui.TextFont,
+            Foreground = _ink.Primary,
+            CaretBrush = _ink.Accent,
+            SelectionBrush = _ink.Accent,
+            TextWrapping = TextWrapping.Wrap,
+            AcceptsReturn = true,
+            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(box, label);
+
+        var host = new Grid();
+        host.Children.Add(new GlassSurface { CornerRadius = 14 });
+        host.Children.Add(box);
+        Grid.SetRow(host, 1);
+        panel.Children.Add(host);
+
+        var button = new GlassButton
+        {
+            Text = "保存",
+            Height = 28,
+            Pad = 12,
+            TextSize = 10.5,
+            Variant = GlassButtonVariant.Ghost,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            Margin = new Thickness(0, 6, 0, 0),
+        };
+        button.Click += (_, _) => Apply(() => commit(box.Text.Trim()));
+        Grid.SetRow(button, 2);
+        panel.Children.Add(button);
+        return panel;
+    }
+
     public StackPanel Buttons(params (string Text, Action Click)[] buttons)
     {
         var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };

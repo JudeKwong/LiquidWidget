@@ -156,6 +156,62 @@ public sealed class WidgetSettingsWindow : Window
                 _owner.ApplySettings();
             }));
 
+        page.Children.Add(ui.Toggle("只在这一块屏幕显示",
+            "勾选后只出现在卡片当前所在的显示器；换屏拖过去会自动记住新显示器。",
+            sizeState.MonitorOnly,
+            value =>
+            {
+                sizeState.MonitorOnly = value;
+                if (value)
+                {
+                    var monitor = Core.Native.MonitorOf(new Point(_owner.Left + _owner.Width / 2, _owner.Top + _owner.Height / 2));
+                    if (!string.IsNullOrEmpty(monitor.Device)) sizeState.Monitor = monitor.Device;
+                }
+                _owner.ApplySettings();
+            }));
+
+        page.Children.Add(ui.Toggle("贴边成侧栏",
+            "拖到屏幕左/右边缘松手后拉成全高（工作区高度），重新拖起来恢复原高度。",
+            sizeState.EdgeDock,
+            value =>
+            {
+                sizeState.EdgeDock = value;
+                _owner.ApplySettings();
+            }));
+
+        page.Children.Add(ui.Text("卡片分组",
+            sizeState.Group,
+            value =>
+            {
+                sizeState.Group = value.Trim();
+                _owner.ApplySettings();
+            },
+            "同组卡片只显示一张，卡片顶部会出现切换标签"));
+
+        var heightRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
+        var resetHeight = new GlassButton
+        {
+            Text = "恢复默认高度",
+            Height = 30,
+            Pad = 12,
+            TextSize = 11,
+            Variant = GlassButtonVariant.Ghost,
+        };
+        resetHeight.Click += (_, _) =>
+        {
+            sizeState.CustomHeight = null;
+            Persist();
+        };
+        heightRow.Children.Add(resetHeight);
+        if (sizeState.CustomHeight is { } height)
+        {
+            var current = Ui.Label($"当前 {height:0} dpi", 10, Palette.Tertiary);
+            current.VerticalAlignment = VerticalAlignment.Center;
+            current.Margin = new Thickness(8, 0, 0, 0);
+            heightRow.Children.Add(current);
+        }
+        page.Children.Add(heightRow);
+
         var custom = new StackPanel();
         page.Children.Add(custom);
         _owner.BuildSettingsPage(custom, ui);
@@ -209,6 +265,7 @@ public sealed class WidgetSettingsWindow : Window
     {
         _store.SaveSoon();
         _owner.OnCardSettingsChanged();
+        _owner.NotifyGroupsChanged();
     }
 
     protected override void OnKeyDown(KeyEventArgs e)

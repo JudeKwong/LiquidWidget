@@ -11,11 +11,12 @@ public sealed class GlassMenuItem
     public IReadOnlyList<GlassMenuItem> Children { get; init; } = Array.Empty<GlassMenuItem>();
     public bool IsSeparator { get; init; }
     public bool IsEnabled { get; init; } = true;
+    public bool IsChecked { get; init; }
 
     public bool HasChildren => Children.Count > 0;
 
-    public static GlassMenuItem Item(string text, Action invoke, bool enabled = true) =>
-        new() { Text = text, Invoke = invoke, IsEnabled = enabled };
+    public static GlassMenuItem Item(string text, Action invoke, bool enabled = true, bool isChecked = false) =>
+        new() { Text = text, Invoke = invoke, IsEnabled = enabled, IsChecked = isChecked };
 
     public static GlassMenuItem Separator() => new() { IsSeparator = true };
 

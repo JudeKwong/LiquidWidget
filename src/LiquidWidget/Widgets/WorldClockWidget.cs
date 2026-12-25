@@ -29,6 +29,7 @@ public sealed class WorldClockWidget : WidgetWindow
     private readonly StackPanel _rows = new();
     private readonly TextBlock _localTime = new();
     private readonly TextBlock _localHint = new();
+    private readonly TextBlock _meeting = new();
     private readonly DispatcherTimer _timer;
     private readonly List<(string Id, TimeZoneInfo Zone)> _resolved = new();
 
@@ -51,14 +52,20 @@ public sealed class WorldClockWidget : WidgetWindow
         header.Children.Add(_localTime);
 
         _rows.Margin = new Thickness(0, 6, 0, 0);
+        _meeting.FontSize = 9.5;
+        _meeting.Margin = new Thickness(0, 4, 0, 0);
+        _meeting.TextTrimming = TextTrimming.CharacterEllipsis;
 
         var root = new Grid();
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         Grid.SetRow(header, 0);
         Grid.SetRow(_rows, 1);
+        Grid.SetRow(_meeting, 2);
         root.Children.Add(header);
         root.Children.Add(_rows);
+        root.Children.Add(_meeting);
 
         SetContent(root);
         ApplyInk();
@@ -75,6 +82,7 @@ public sealed class WorldClockWidget : WidgetWindow
     {
         _localTime.Foreground = Palette.Primary;
         _localHint.Foreground = Palette.Tertiary;
+        _meeting.Foreground = Palette.Tertiary;
     }
 
     private void Resolve()
@@ -158,6 +166,47 @@ public sealed class WorldClockWidget : WidgetWindow
             time.Foreground = dayOffset == 0 ? Palette.Primary : Palette.Secondary;
             index++;
         }
+
+        UpdateMeeting(now);
+    }
+
+    /// <summary>所有已添加城市都在本地 9:00–18:00 的工作时间重叠段。</summary>
+    private void UpdateMeeting(DateTime now)
+    {
+        _meeting.Visibility = Settings.WorldClockMeeting ? Visibility.Visible : Visibility.Collapsed;
+        if (!Settings.WorldClockMeeting) return;
+        if (_resolved.Count == 0) { _meeting.Text = ""; return; }
+
+        var working = new bool[24];
+        for (int hour = 0; hour < 24; hour++)
+        {
+            var local = new DateTime(now.Year, now.Month, now.Day, hour, 0, 0);
+            bool ok = true;
+            foreach (var (_, zone) in _resolved)
+            {
+                int localHour = TimeZoneInfo.ConvertTime(local, zone).Hour;
+                if (localHour < 9 || localHour >= 18) { ok = false; break; }
+            }
+            working[hour] = ok;
+        }
+
+        var ranges = new List<string>();
+        int start = -1;
+        for (int hour = 0; hour <= 24; hour++)
+        {
+            bool on = hour < 24 && working[hour];
+            if (on && start < 0) start = hour;
+            if (!on && start >= 0)
+            {
+                ranges.Add($"{start:00}:00–{hour:00}:00");
+                start = -1;
+            }
+        }
+
+        _meeting.Text = ranges.Count == 0
+            ? "这些城市没有共同工作时间（9–18 点）"
+            : "共同工作时间 " + string.Join("、", ranges);
+        _meeting.ToolTip = "按所有已添加城市的本地 9:00–18:00 计算";
     }
 
     internal override void BuildSettingsPage(StackPanel page, SettingsUi ui)
@@ -184,6 +233,12 @@ public sealed class WorldClockWidget : WidgetWindow
             row.Children.Add(toggle);
             page.Children.Add(row);
         }
+        page.Children.Add(ui.Toggle("显示共同工作时间", "按所有已添加城市的本地 9–18 点，算出重叠的工作时段。",
+            Settings.WorldClockMeeting, value =>
+            {
+                Settings.WorldClockMeeting = value;
+                UpdateTimes();
+            }));
     }
 
     private void ToggleZone(string id, bool add)

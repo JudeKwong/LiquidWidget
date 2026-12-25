@@ -4,7 +4,9 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
+using System.Windows.Media.Animation;
 using System.Windows.Threading;
 using LiquidGlass;
 using LiquidWidget.Controls;
@@ -30,6 +32,12 @@ public abstract class WidgetWindow : Window
     private readonly TextBlock _collapsedLabel = new();
     private readonly IconView _collapsedIcon = new();
     private readonly DispatcherTimer _peekTimer;
+    private readonly DispatcherTimer _occlusionTimer;
+    private readonly Border _grip = new();
+    private readonly StackPanel _groupBar = new() { Orientation = Orientation.Horizontal, VerticalAlignment = VerticalAlignment.Top, HorizontalAlignment = HorizontalAlignment.Left, Margin = new Thickness(0, 0, 0, 4) };
+    private bool _docked;
+    private double _dockedRestoreHeight;
+    public static event EventHandler? GroupActiveChanged;
     private readonly Size _baseSize;
 
     private UIElement? _contentRoot;
@@ -47,6 +55,11 @@ public abstract class WidgetWindow : Window
     private double _restoreLeft;
     private double _restoreTop;
     private DateTime _lastInteraction = DateTime.UtcNow;
+    private bool _occlusionPaused;
+    private bool _resizing;
+    private Point _resizeStartCursor;
+    private double _resizeStartHeight;
+    private double _resizeScale = 1;
 
     protected WidgetWindow(WidgetId id, AppSettings settings, SettingsStore store, double width, double height)
     {
@@ -65,7 +78,14 @@ public abstract class WidgetWindow : Window
         BuildCollapsedStrip();
         _host.Children.Add(_collapsedPanel);
         _chrome.Content.Children.Add(_host);
+        BuildGrip();
+        _chrome.Root.Children.Add(_grip);
+        _host.Children.Insert(0, _groupBar);
         _chrome.Veil.Cursor = Cursors.SizeAll;
+
+        _occlusionTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+        _occlusionTimer.Tick += (_, _) => UpdateOcclusion();
+        _occlusionTimer.Start();
 
         Title = "Liquid Widget";
         Width = width;
@@ -102,8 +122,13 @@ public abstract class WidgetWindow : Window
         {
             _lastInteraction = DateTime.UtcNow;
             RestorePeek();
+            if (!_collapsed) _grip.Opacity = 0.85;
         };
-        MouseLeave += (_, _) => _lastInteraction = DateTime.UtcNow;
+        MouseLeave += (_, _) =>
+        {
+            _lastInteraction = DateTime.UtcNow;
+            _grip.Opacity = 0.28;
+        };
 
         Palette.Changed += (_, _) => ApplyInk();
         ApplyGeometry();
@@ -161,6 +186,7 @@ public abstract class WidgetWindow : Window
         ApplyCollapsed();
         ApplyClickThrough();
         ApplyInk();
+        UpdateGroupBar();
         OnSettingsApplied();
     }
 
@@ -170,6 +196,7 @@ public abstract class WidgetWindow : Window
         Topmost = Settings.Topmost;
         Glass.Material = GlassLook.Create(Settings);
         _chrome.SetCornerRadius(EffectiveRadius);
+        _chrome.ApplyEffects();
         if (!Settings.ExcludeFromCapture) _chrome.Activate(Settings);
     }
 
@@ -225,10 +252,22 @@ public abstract class WidgetWindow : Window
 
     public void ToggleCollapse()
     {
+        double from = Height;
         _collapsed = !_collapsed;
         Settings.State(Id).Collapsed = _collapsed;
         Store.SaveSoon();
         ApplyCollapsed();
+        double to = Height;
+        if (Settings.Animations && !FrameClock.ReduceMotion && Math.Abs(from - to) > 0.5 && to > 0)
+        {
+            var animation = new DoubleAnimation(from, to, TimeSpan.FromMilliseconds(170))
+            {
+                EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+                FillBehavior = FillBehavior.Stop,
+            };
+            BeginAnimation(HeightProperty, animation);
+        }
+        _grip.Visibility = _collapsed ? Visibility.Collapsed : Visibility.Visible;
         Glass.RequestRedraw();
     }
 
@@ -240,6 +279,8 @@ public abstract class WidgetWindow : Window
         HideRequested?.Invoke(this, EventArgs.Empty);
         Hide();
     }
+
+    public void NotifyGroupsChanged() => GroupActiveChanged?.Invoke(this, EventArgs.Empty);
 
     private void BuildCollapsedStrip()
     {
@@ -303,7 +344,10 @@ public abstract class WidgetWindow : Window
     {
         double scale = WidgetInfo.ScaleOf(Settings.State(Id).Size);
         Width = Math.Round(_baseSize.Width * scale);
-        Height = Math.Round((_collapsed ? CollapsedHeight : _baseSize.Height) * scale);
+        double baseHeight = _collapsed
+            ? CollapsedHeight
+            : Math.Max(84, Settings.State(Id).CustomHeight ?? _baseSize.Height);
+        Height = Math.Round(baseHeight * scale);
 
         if (_host.LayoutTransform is not ScaleTransform transform || Math.Abs(transform.ScaleX - scale) > 0.001)
             _host.LayoutTransform = new ScaleTransform(scale, scale);
@@ -316,7 +360,11 @@ public abstract class WidgetWindow : Window
         if (_contentRoot is not null)
             _contentRoot.Visibility = _collapsed ? Visibility.Collapsed : Visibility.Visible;
         _collapsedPanel.Visibility = _collapsed ? Visibility.Visible : Visibility.Collapsed;
-        Height = Math.Round((_collapsed ? CollapsedHeight : _baseSize.Height) * WidgetInfo.ScaleOf(Settings.State(Id).Size));
+        double baseHeight = _collapsed
+            ? CollapsedHeight
+            : Math.Max(84, Settings.State(Id).CustomHeight ?? _baseSize.Height);
+        Height = Math.Round(baseHeight * WidgetInfo.ScaleOf(Settings.State(Id).Size));
+        _grip.Visibility = _collapsed ? Visibility.Collapsed : Visibility.Visible;
         if (_collapsed) RestorePeek();
     }
 
@@ -327,6 +375,30 @@ public abstract class WidgetWindow : Window
         ApplyClickThrough();
         ApplyRenderProfile();
         OnShown();
+        PlayEntrance();
+    }
+
+    private bool _entrancePlayed;
+
+    /// <summary>卡片第一次显示时轻微淡入 + 上移；关掉「动画」或系统减少动效时瞬显。</summary>
+    private void PlayEntrance()
+    {
+        if (!Settings.Animations || FrameClock.ReduceMotion) { Opacity = 1; return; }
+        if (_entrancePlayed) return;
+        _entrancePlayed = true;
+        var from = Top + 10;
+        Opacity = 0;
+        var fade = new DoubleAnimation(0, 1, TimeSpan.FromMilliseconds(200))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+        };
+        var slide = new DoubleAnimation(from, Top, TimeSpan.FromMilliseconds(220))
+        {
+            EasingFunction = new CubicEase { EasingMode = EasingMode.EaseOut },
+            FillBehavior = FillBehavior.Stop,
+        };
+        BeginAnimation(OpacityProperty, fade);
+        BeginAnimation(TopProperty, slide);
     }
 
     /// <summary>软件渲染时把抓屏合成降一半频率，避免占满一个核。</summary>
@@ -408,6 +480,11 @@ public abstract class WidgetWindow : Window
 
     private void BeginDrag()
     {
+        if (_docked)
+        {
+            _docked = false;
+            if (_dockedRestoreHeight > 80) Height = _dockedRestoreHeight;
+        }
         var dpi = VisualTreeHelper.GetDpi(this);
         _dpiX = dpi.DpiScaleX <= 0 ? 1 : dpi.DpiScaleX;
         _dpiY = dpi.DpiScaleY <= 0 ? 1 : dpi.DpiScaleY;
@@ -436,7 +513,25 @@ public abstract class WidgetWindow : Window
         double top = _pressTop + dy;
 
         bool snap = Settings.SnapEnabled && (Keyboard.Modifiers & ModifierKeys.Alt) == 0;
-        if (snap) (left, top) = Snap(left, top);
+        if (snap)
+        {
+            if (Settings.GridSnap > 0)
+            {
+                left = Math.Round(left / Settings.GridSnap) * Settings.GridSnap;
+                top = Math.Round(top / Settings.GridSnap) * Settings.GridSnap;
+            }
+            var snapped = Snap(left, top);
+            left = snapped.Left;
+            top = snapped.Top;
+            if (Settings.AlignmentGuides && (snapped.GuideX is not null || snapped.GuideY is not null))
+                AlignmentGuides.Show(snapped.GuideX, snapped.GuideY);
+            else
+                AlignmentGuides.Hide();
+        }
+        else
+        {
+            AlignmentGuides.Hide();
+        }
 
         var monitor = Native.MonitorOf(new Point(left + Width / 2, top + Height / 2));
         left = Math.Clamp(left, monitor.Work.Left - Width + 60, monitor.Work.Right - 60);
@@ -448,7 +543,7 @@ public abstract class WidgetWindow : Window
     }
 
     /// <summary>屏幕边与其他卡片的边吸附，返回吸附后的左上角。</summary>
-    private (double Left, double Top) Snap(double left, double top)
+    private (double Left, double Top, double? GuideX, double? GuideY) Snap(double left, double top)
     {
         var xTargets = new List<double>();
         var yTargets = new List<double>();
@@ -471,28 +566,32 @@ public abstract class WidgetWindow : Window
         }
 
         double bestDx = 0;
+        double bestXTarget = 0;
         double bestAdx = SnapDistance + 1;
         foreach (double target in xTargets)
         {
             double dLeft = target - left;
-            if (Math.Abs(dLeft) < bestAdx) { bestAdx = Math.Abs(dLeft); bestDx = dLeft; }
+            if (Math.Abs(dLeft) < bestAdx) { bestAdx = Math.Abs(dLeft); bestDx = dLeft; bestXTarget = target; }
             double dRight = target - (left + Width);
-            if (Math.Abs(dRight) < bestAdx) { bestAdx = Math.Abs(dRight); bestDx = dRight; }
+            if (Math.Abs(dRight) < bestAdx) { bestAdx = Math.Abs(dRight); bestDx = dRight; bestXTarget = target; }
         }
 
         double bestDy = 0;
+        double bestYTarget = 0;
         double bestAdy = SnapDistance + 1;
         foreach (double target in yTargets)
         {
             double dTop = target - top;
-            if (Math.Abs(dTop) < bestAdy) { bestAdy = Math.Abs(dTop); bestDy = dTop; }
+            if (Math.Abs(dTop) < bestAdy) { bestAdy = Math.Abs(dTop); bestDy = dTop; bestYTarget = target; }
             double dBottom = target - (top + Height);
-            if (Math.Abs(dBottom) < bestAdy) { bestAdy = Math.Abs(dBottom); bestDy = dBottom; }
+            if (Math.Abs(dBottom) < bestAdy) { bestAdy = Math.Abs(dBottom); bestDy = dBottom; bestYTarget = target; }
         }
 
         if (bestAdx <= SnapDistance) left += bestDx;
         if (bestAdy <= SnapDistance) top += bestDy;
-        return (left, top);
+        return (left, top,
+            bestAdx <= SnapDistance ? bestXTarget : null,
+            bestAdy <= SnapDistance ? bestYTarget : null);
     }
 
     protected override void OnMouseLeftButtonUp(MouseButtonEventArgs e)
@@ -501,7 +600,9 @@ public abstract class WidgetWindow : Window
         if (!_dragging) return;
         _dragging = false;
         try { ReleaseMouseCapture(); } catch { }
+        AlignmentGuides.Hide();
         if (_moved) SavePosition();
+        MaybeDock();
         _lastInteraction = DateTime.UtcNow;
     }
 
@@ -618,4 +719,188 @@ public abstract class WidgetWindow : Window
     public virtual void Refresh() { }
 
     public virtual void Shutdown() => _chrome.Deactivate();
+
+    /// <summary>贴边侧栏：拖到左/右屏边松手后拉成全高，再拖起来恢复原高度。</summary>
+    private void MaybeDock()
+    {
+        var state = Settings.State(Id);
+        if (!state.EdgeDock || _moved == false) return;
+        var monitor = MonitorForCurrentPosition();
+        bool atLeft = Math.Abs(Left - monitor.Work.Left) <= 6;
+        bool atRight = Math.Abs(Left + Width - monitor.Work.Right) <= 6;
+        if (!atLeft && !atRight) return;
+        _dockedRestoreHeight = Height;
+        _docked = true;
+        Left = atLeft ? monitor.Work.Left : monitor.Work.Right - Width;
+        Top = monitor.Work.Top;
+        Height = monitor.Work.Height;
+        SavePosition();
+        Glass.RequestRedraw();
+    }
+
+    /// <summary>同一分组的卡片在标题位置显示切换标签，只显示当前那一张。</summary>
+    private void UpdateGroupBar()
+    {
+        _groupBar.Children.Clear();
+        string group = (Settings.State(Id).Group ?? "").Trim();
+        if (group.Length == 0)
+        {
+            _groupBar.Visibility = Visibility.Collapsed;
+            if (_contentRoot is FrameworkElement root) root.Margin = new Thickness(0);
+            return;
+        }
+
+        var members = new List<WidgetId>();
+        foreach (var id in WidgetInfo.Order)
+            if (string.Equals((Settings.State(id).Group ?? "").Trim(), group, StringComparison.OrdinalIgnoreCase))
+                members.Add(id);
+
+        if (members.Count <= 1)
+        {
+            _groupBar.Visibility = Visibility.Collapsed;
+            if (_contentRoot is FrameworkElement onlyRoot) onlyRoot.Margin = new Thickness(0);
+            return;
+        }
+
+        string active = Settings.GroupActive.TryGetValue(group, out var saved) ? saved : AppSettings.Key(members[0]);
+        for (int i = 0; i < members.Count && i < 4; i++)
+        {
+            var captured = members[i];
+            var button = new GlassButton
+            {
+                Text = WidgetInfo.Name(captured),
+                Height = 20,
+                Pad = 8,
+                TextSize = 9.5,
+                Margin = new Thickness(0, 0, 4, 0),
+                Variant = string.Equals(active, AppSettings.Key(captured), StringComparison.OrdinalIgnoreCase)
+                    ? GlassButtonVariant.Primary
+                    : GlassButtonVariant.Ghost,
+            };
+            System.Windows.Automation.AutomationProperties.SetName(button, "分组切换到 " + WidgetInfo.Name(captured));
+            button.Click += (_, _) =>
+            {
+                Settings.GroupActive[group] = AppSettings.Key(captured);
+                Store.SaveSoon();
+                GroupActiveChanged?.Invoke(this, EventArgs.Empty);
+            };
+            _groupBar.Children.Add(button);
+        }
+        _groupBar.Visibility = Visibility.Visible;
+        if (_contentRoot is FrameworkElement groupedRoot) groupedRoot.Margin = new Thickness(0, 22, 0, 0);
+    }
+
+    private void BuildGrip()
+    {
+        _grip.Width = 16;
+        _grip.Height = 16;
+        _grip.HorizontalAlignment = HorizontalAlignment.Right;
+        _grip.VerticalAlignment = VerticalAlignment.Bottom;
+        _grip.Background = Brushes.Transparent;
+        _grip.Cursor = Cursors.SizeNS;
+        _grip.ToolTip = "拖动调整卡片高度";
+        _grip.Opacity = 0.28;
+        _grip.Margin = new Thickness(0, 0, 4, 2);
+        _grip.Child = new TextBlock
+        {
+            Text = "◢",
+            FontSize = 9,
+            FontFamily = Ui.TextFont,
+            Foreground = Palette.Tertiary,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Bottom,
+            IsHitTestVisible = false,
+            Margin = new Thickness(0, 0, 2, 0),
+        };
+        _grip.MouseLeftButtonDown += (_, e) =>
+        {
+            if (e.ClickCount != 1 || _collapsed) return;
+            _resizing = true;
+            _resizeStartCursor = Native.CursorPosition();
+            _resizeStartHeight = Height;
+            _resizeScale = VisualTreeHelper.GetDpi(this).DpiScaleY;
+            if (_resizeScale <= 0) _resizeScale = 1;
+            _grip.CaptureMouse();
+            e.Handled = true;
+        };
+        _grip.MouseMove += (_, e) =>
+        {
+            if (!_resizing) return;
+            var cursor = Native.CursorPosition();
+            double delta = (cursor.Y - _resizeStartCursor.Y) / _resizeScale;
+            double scale = WidgetInfo.ScaleOf(Settings.State(Id).Size);
+            double target = Math.Clamp((_resizeStartHeight + delta) / scale, 84, 900);
+            Settings.State(Id).CustomHeight = Math.Round(target, 1);
+            Height = Math.Round(target * scale);
+            Glass.RequestRedraw();
+            e.Handled = true;
+        };
+        _grip.MouseLeftButtonUp += (_, e) =>
+        {
+            if (!_resizing) return;
+            _resizing = false;
+            try { _grip.ReleaseMouseCapture(); } catch { }
+            Store.SaveSoon();
+            e.Handled = true;
+        };
+    }
+
+    /// <summary>
+    /// 遮挡/虚拟桌面守卫：卡片完全被别的窗口盖住、或不在当前虚拟桌面时停掉抓屏，
+    /// 重新露出来再恢复。被点击穿透时 WindowFromPoint 看不到自己，所以那一种跳过检测。
+    /// </summary>
+    private void UpdateOcclusion()
+    {
+        if (!IsLoaded || !IsVisible) return;
+        if (!Settings.OcclusionPause)
+        {
+            if (_occlusionPaused) { _occlusionPaused = false; ResumeCapture(); }
+            return;
+        }
+
+        var handle = new WindowInteropHelper(this).Handle;
+        if (handle == IntPtr.Zero) return;
+
+        bool visible = Native.IsOnCurrentVirtualDesktop(handle);
+        if (visible && !Settings.ClickThrough)
+        {
+            try
+            {
+                var origin = PointToScreen(new Point(0, 0));
+                var dpi = VisualTreeHelper.GetDpi(this);
+                double width = ActualWidth * dpi.DpiScaleX;
+                double height = ActualHeight * dpi.DpiScaleY;
+                int selfPoints = 0;
+                foreach (double fx in new[] { 0.12, 0.5, 0.88 })
+                {
+                    foreach (double fy in new[] { 0.12, 0.5, 0.88 })
+                    {
+                        int x = (int)Math.Round(origin.X + width * fx);
+                        int y = (int)Math.Round(origin.Y + height * fy);
+                        if (Native.RootWindowAt(x, y) == handle) selfPoints++;
+                    }
+                }
+                visible = selfPoints > 0;
+            }
+            catch
+            {
+                visible = true;
+            }
+        }
+
+        if (!visible)
+        {
+            if (!_occlusionPaused)
+            {
+                _occlusionPaused = true;
+                PauseCapture();
+            }
+        }
+        else if (_occlusionPaused)
+        {
+            _occlusionPaused = false;
+            ResumeCapture();
+            if (Glass.IsActive) Glass.RequestRedraw();
+        }
+    }
 }

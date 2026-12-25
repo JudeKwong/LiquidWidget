@@ -1,4 +1,4 @@
-# 验收记录 · Liquid Widget 1.0.3
+# 验收记录 · Liquid Widget 1.0.4
 
 ## 本版变更
 
@@ -269,3 +269,56 @@ beta 目录在正式版发布后删除，不保留重复副本。
 上传后核对（`gh release view v1.0.3`）：4 个资产均为 `uploaded`，字节数与本地逐一相同
 （x64 72,995,188 / arm64 69,197,772 / MSI 66,228,224 / SHA256SUMS 336）；Release 非 draft、非 prerelease，
 已标记为 Latest，tag `v1.0.3` 指向提交 `69e9803`。Release 正文取自本文件同版更新记录。
+
+## 1.0.4beta1 迭代验证
+
+本版为 beta，按仓库规则只在本地保留最小产物，不上传远端。
+
+| 检查 | 结果 |
+| --- | --- |
+| Release 构建 | 0 错误、0 警告（.NET SDK 8.0.425） |
+| `--selftest` | 金色哈希 `09268A4D…53B7FB`，SELFTEST OK |
+| `--diagnose --cards` | 25 张卡片 + 控制中心全部渲染，`CLIPPED` = 0 |
+| `--diagnose --only` × 7 新卡片 | 倒数日 / 习惯打卡 / 下载进度 / 截图 / 会议 / 快捷开关 / 通知未读：退出码 0、`CLIPPED` = 0 |
+| 控制中心 `--page 0…4` | 五页全部渲染，`CLIPPED` = 0 |
+| 错误日志 | 只有本机常见的全局快捷键被占用（候选组合均被占用），无新增异常 |
+| 补做后复测 | 便签 / 待办 / 系统监控 / 媒体 / 时钟 逐张 `--only`：退出码 0、0 裁切；`--selftest` 仍 OK |
+
+### 本版逻辑已接入、未做侵入式实跑
+
+- 遮挡停抓屏（`WindowFromPoint` 9 点采样 + 虚拟桌面 COM）与恢复
+- 自动布局规则（前台程序 / 时间段 / 电源）切换与还原
+- 网格吸附、对齐参考线、拖动改高度、仅此屏过滤
+- 抓屏失败退避重试、诊断包生成、性能面板数据
+- 官方预设与噪点/暗角/渐变/强调色、入场与折叠动画
+- 便签搜索/Markdown/固定/导出、待办提醒与排序、日历事件点/多源/提醒、天气分钟降水与 IP 定位、
+  媒体跳转与循环、音量记忆、番茄钟任务/白噪音/周报、启动器分页、剪贴板文件与预览、汇率提醒、世界时钟共同工作时间
+- 系统 GPU（PDH 计数器）、Wi-Fi/蓝牙无线电、通知监听（需系统授权）
+- 卡片分组标签切换、贴边全高侧栏、热区温度（PDH）、歌词窗口（lyrics.ovh）
+- 待办子任务小窗（待办行右键 →「子任务…」）与网盘同步文件（手动导出 / 导入合并）
+- 音量输出设备：枚举播放设备（`IMMDeviceCollection` + 注册表好友名）与 `IPolicyConfig.SetDefaultEndpoint` 循环切换
+
+## 1.0.4 正式版发布资产验证
+
+| 资产 | 大小 | 验证 |
+| --- | --- | --- |
+| `LiquidWidget-1.0.4-windows-x64-portable.exe` | 73,059,194 B | `--selftest` 通过（`09268A4D…53B7FB`），ProductVersion 1.0.4，PE Machine 0x8664 |
+| `LiquidWidget-1.0.4-windows-arm64-portable.exe` | 69,261,795 B | PE Machine 0xAA64（ARM64）；本机 x64 只校验格式与嵌入版本 |
+| `LiquidWidget-1.0.4-windows-x64-installer.msi` | 66,293,760 B | 静默安装 → `%LocalAppData%\Programs\Liquid Widget\Liquid Widget.exe`（ProductVersion 1.0.4，`--selftest` 通过）、开始菜单快捷方式存在；静默卸载后目录与快捷方式均清除，无残留进程 |
+| `SHA256SUMS.txt` | 336 B | 三个资产的 SHA-256，与本地文件逐行一致 |
+
+SHA-256：
+
+```
+65dc811184adc7ab5938e351472df0b2583695cee3b6955cf6dd13b72f9af3eb  LiquidWidget-1.0.4-windows-arm64-portable.exe
+aeda49e9adebadf4de7e7685639f86c9ae0f2a7c098046274ef53a063d63d092  LiquidWidget-1.0.4-windows-x64-installer.msi
+608af271c39563ec734478915b4cd3b7308a6dd19701700168d1f7ee607e0724  LiquidWidget-1.0.4-windows-x64-portable.exe
+```
+
+本地按仓库规则只保留 `releases/1.0.4/LiquidWidget-1.0.4-windows-x64-portable/` 下的 x64 便携版；
+beta 目录在正式版发布后删除。
+
+### 本版明确未做
+
+- GPU 计算着色器（HLSL/D3D11 compute）版折射
+- 磁盘 SMART、网络按进程归因

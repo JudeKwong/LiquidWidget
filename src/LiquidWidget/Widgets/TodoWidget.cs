@@ -1,6 +1,8 @@
 using System;
 using System.Globalization;
+using System.IO;
 using System.Linq;
+using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -231,19 +233,27 @@ public sealed class TodoWidget : WidgetWindow
         return new List<GlassMenuItem>
         {
             GlassMenuItem.Sub("优先级",
-                GlassMenuItem.Item("高", () => { item.Priority = 2; Save(); Rebuild(); }),
-                GlassMenuItem.Item("中", () => { item.Priority = 1; Save(); Rebuild(); }),
-                GlassMenuItem.Item("普通", () => { item.Priority = 0; Save(); Rebuild(); })),
+                GlassMenuItem.Item("高", () => { item.Priority = 2; Save(); Rebuild(); }, true, item.Priority == 2),
+                GlassMenuItem.Item("中", () => { item.Priority = 1; Save(); Rebuild(); }, true, item.Priority == 1),
+                GlassMenuItem.Item("普通", () => { item.Priority = 0; Save(); Rebuild(); }, true, item.Priority == 0)),
             GlassMenuItem.Sub("截止",
-                GlassMenuItem.Item("今天", () => SetDue(item, 0)),
-                GlassMenuItem.Item("明天", () => SetDue(item, 1)),
-                GlassMenuItem.Item("一周后", () => SetDue(item, 7)),
-                GlassMenuItem.Item("清除", () => SetDue(item, -1))),
+                GlassMenuItem.Item("今天", () => SetDue(item, 0), true, item.Due == DateTime.Today.ToString("yyyy-MM-dd")),
+                GlassMenuItem.Item("明天", () => SetDue(item, 1), true, item.Due == DateTime.Today.AddDays(1).ToString("yyyy-MM-dd")),
+                GlassMenuItem.Item("一周后", () => SetDue(item, 7), true, item.Due == DateTime.Today.AddDays(7).ToString("yyyy-MM-dd")),
+                GlassMenuItem.Item("清除", () => SetDue(item, -1), true, string.IsNullOrEmpty(item.Due))),
             GlassMenuItem.Sub("重复",
-                GlassMenuItem.Item("不重复", () => SetRepeat(item, "None")),
-                GlassMenuItem.Item("每天", () => SetRepeat(item, "Daily")),
-                GlassMenuItem.Item("每周", () => SetRepeat(item, "Weekly")),
-                GlassMenuItem.Item("每月", () => SetRepeat(item, "Monthly"))),
+                GlassMenuItem.Item("不重复", () => SetRepeat(item, "None"), true, item.Repeat == "None" || item.Repeat == ""),
+                GlassMenuItem.Item("每天", () => SetRepeat(item, "Daily"), true, item.Repeat == "Daily"),
+                GlassMenuItem.Item("每周", () => SetRepeat(item, "Weekly"), true, item.Repeat == "Weekly"),
+                GlassMenuItem.Item("每月", () => SetRepeat(item, "Monthly"), true, item.Repeat == "Monthly")),
+            GlassMenuItem.Sub("提醒",
+                GlassMenuItem.Item("10 分钟后", () => SetReminder(item, 10)),
+                GlassMenuItem.Item("30 分钟后", () => SetReminder(item, 30)),
+                GlassMenuItem.Item("1 小时后", () => SetReminder(item, 60)),
+                GlassMenuItem.Item("清除提醒", () => SetReminder(item, -1))),
+            GlassMenuItem.Item("子任务…", () => new TodoDetailWindow(Settings, Store, item, Rebuild).Show()),
+            GlassMenuItem.Item("上移", () => MoveItem(item, -1)),
+            GlassMenuItem.Item("下移", () => MoveItem(item, 1)),
             GlassMenuItem.Separator(),
             GlassMenuItem.Item("归档这条", () =>
             {
@@ -267,6 +277,25 @@ public sealed class TodoWidget : WidgetWindow
     private void SetRepeat(TodoItem item, string repeat)
     {
         item.Repeat = repeat;
+        Save();
+        Rebuild();
+    }
+
+    private void SetReminder(TodoItem item, int minutes)
+    {
+        item.RemindAt = minutes < 0 ? "" : DateTime.Now.AddMinutes(minutes).ToString("yyyy-MM-ddTHH:mm:ss", CultureInfo.InvariantCulture);
+        item.Reminded = false;
+        Save();
+        Rebuild();
+    }
+
+    private void MoveItem(TodoItem item, int delta)
+    {
+        int index = Settings.Todos.IndexOf(item);
+        int target = index + delta;
+        if (index < 0 || target < 0 || target >= Settings.Todos.Count) return;
+        Settings.Todos.RemoveAt(index);
+        Settings.Todos.Insert(target, item);
         Save();
         Rebuild();
     }
@@ -299,6 +328,14 @@ public sealed class TodoWidget : WidgetWindow
         else if (item.Priority == 1) parts.Add("中");
         if (DateTime.TryParse(item.Due, out var due)) parts.Add(due.ToString("M/d", CultureInfo.InvariantCulture));
         if (item.Repeat is "Daily" or "Weekly" or "Monthly") parts.Add("↻");
+        if (!string.IsNullOrWhiteSpace(item.RemindAt) && DateTime.TryParse(item.RemindAt, out var remind))
+            parts.Add("⏰" + remind.ToString("HH:mm", CultureInfo.InvariantCulture));
+        if (item.Subs is { Count: > 0 })
+        {
+            int done = 0;
+            foreach (var sub in item.Subs) if (sub.Done) done++;
+            parts.Add($"{done}/{item.Subs.Count} 子任务");
+        }
         return string.Join(" ", parts);
     }
 
@@ -325,6 +362,42 @@ public sealed class TodoWidget : WidgetWindow
                 Save();
             })));
 
-        page.Children.Add(ui.Note($"当前 {Settings.Todos.Count} 条待办，{Settings.TodoArchive.Count} 条归档。右键一行可以设置优先级、截止日期与重复规则。"));
+        page.Children.Add(ui.Section("网盘同步文件", "导出一个 JSON 放到 OneDrive / 网盘同步目录，另一台电脑上读取合并。"));
+        page.Children.Add(ui.Text("同步文件路径", Settings.TodoSyncPath, value =>
+        {
+            Settings.TodoSyncPath = value.Trim();
+        }, @"C:\Users\你\OneDrive\todos.json"));
+        page.Children.Add(ui.Buttons(
+            ("导出到文件", () =>
+            {
+                if (string.IsNullOrWhiteSpace(Settings.TodoSyncPath)) return;
+                try
+                {
+                    File.WriteAllText(Settings.TodoSyncPath, JsonSerializer.Serialize(Settings.Todos));
+                    Store.SaveSoon();
+                }
+                catch { }
+            }),
+            ("从文件合并", () =>
+            {
+                if (string.IsNullOrWhiteSpace(Settings.TodoSyncPath) || !File.Exists(Settings.TodoSyncPath)) return;
+                try
+                {
+                    var imported = JsonSerializer.Deserialize<System.Collections.Generic.List<TodoItem>>(File.ReadAllText(Settings.TodoSyncPath));
+                    if (imported is null) return;
+                    foreach (var todo in imported)
+                    {
+                        if (todo is null || string.IsNullOrWhiteSpace(todo.Text)) continue;
+                        if (Settings.Todos.Exists(t => string.Equals(t.Text, todo.Text, StringComparison.OrdinalIgnoreCase))) continue;
+                        Settings.Todos.Add(todo);
+                    }
+                    Trim();
+                    Save();
+                    Rebuild();
+                }
+                catch { }
+            })));
+
+        page.Children.Add(ui.Note($"当前 {Settings.Todos.Count} 条待办，{Settings.TodoArchive.Count} 条归档。右键一行可以设置优先级、截止日期、重复规则与子任务。"));
     }
 }

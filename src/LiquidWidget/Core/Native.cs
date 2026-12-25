@@ -279,6 +279,55 @@ public static class Native
         return map;
     }
 
+    /// <summary>当前虚拟桌面是否能看见这个窗口（Win10 虚拟桌面）。</summary>
+    public static bool IsOnCurrentVirtualDesktop(IntPtr hwnd)
+    {
+        try
+        {
+            var manager = (IVirtualDesktopManager)new VirtualDesktopManagerComObject();
+            return manager.IsWindowOnCurrentVirtualDesktop(hwnd, out bool visible) == 0 && visible;
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    /// <summary>屏幕坐标点（物理像素）上的顶层窗口根句柄；没有窗口时返回 IntPtr.Zero。</summary>
+    public static IntPtr RootWindowAt(int x, int y)
+    {
+        try
+        {
+            var child = WindowFromPoint(new Point32 { X = x, Y = y });
+            if (child == IntPtr.Zero) return IntPtr.Zero;
+            return GetAncestor(child, 2 /* GA_ROOT */);
+        }
+        catch
+        {
+            return IntPtr.Zero;
+        }
+    }
+
+    /// <summary>前台窗口的进程名（不带 .exe），拿不到时返回空串。</summary>
+    public static string ForegroundProcessName()
+    {
+        try
+        {
+            var foreground = GetForegroundWindow();
+            if (foreground == IntPtr.Zero) return "";
+            GetWindowThreadProcessId(foreground, out int pid);
+            if (pid <= 0) return "";
+            using var process = System.Diagnostics.Process.GetProcessById(pid);
+            return process.ProcessName;
+        }
+        catch
+        {
+            return "";
+        }
+    }
+
+    public static bool IsRemoteSession => GetSystemMetrics(0x1000 /* SM_REMOTESESSION */) != 0;
+
     [StructLayout(LayoutKind.Sequential)]
     private struct Rect32
     {
@@ -333,6 +382,26 @@ public static class Native
 
     [DllImport("wtsapi32.dll")]
     private static extern void WTSFreeMemory(IntPtr memory);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(Point32 point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll")]
+    private static extern int GetSystemMetrics(int index);
+
+    [ComImport, Guid("AA509086-5CA9-4C25-8F95-589D3C07B48A")]
+    private class VirtualDesktopManagerComObject { }
+
+    [ComImport, Guid("A5CD92FF-29BE-454C-8D04-D82879FB3F1B"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    private interface IVirtualDesktopManager
+    {
+        [PreserveSig] int IsWindowOnCurrentVirtualDesktop(IntPtr topLevelWindow, out bool onCurrentDesktop);
+        [PreserveSig] int GetWindowDesktopId(IntPtr topLevelWindow, out Guid desktopId);
+        [PreserveSig] int MoveWindowToDesktop(IntPtr topLevelWindow, ref Guid desktopId);
+    }
 
     [StructLayout(LayoutKind.Sequential)]
     private struct Point32

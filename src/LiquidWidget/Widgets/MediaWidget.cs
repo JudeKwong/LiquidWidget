@@ -1,11 +1,13 @@
 using System;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using LiquidWidget.Controls;
 using LiquidWidget.Core;
 using LiquidWidget.Services;
+using LiquidWidget.Shell;
 
 namespace LiquidWidget.Widgets;
 
@@ -16,6 +18,7 @@ namespace LiquidWidget.Widgets;
 public sealed class MediaWidget : WidgetWindow
 {
     private readonly MediaService _service = new();
+    private readonly LyricsService _lyrics = new();
     private readonly TextBlock _app = new();
     private readonly Image _art = new() { Width = 72, Height = 72, Stretch = Stretch.UniformToFill };
     private readonly Border _artFrame;
@@ -31,6 +34,7 @@ public sealed class MediaWidget : WidgetWindow
     private readonly GlassButton _play = new() { Icon = IconKind.Play, Width = 40, Height = 40, Pad = 8, Variant = GlassButtonVariant.Primary };
     private readonly GlassButton _previous = new() { Icon = IconKind.SkipBack, Width = 32, Height = 32, Pad = 6, Variant = GlassButtonVariant.Ghost };
     private readonly GlassButton _next = new() { Icon = IconKind.SkipForward, Width = 32, Height = 32, Pad = 6, Variant = GlassButtonVariant.Ghost };
+    private readonly GlassButton _repeat = new() { Icon = IconKind.Repeat, Width = 30, Height = 30, Pad = 6, Variant = GlassButtonVariant.Ghost };
     private readonly DispatcherTimer _clock;
     private readonly DispatcherTimer _refresh;
     private readonly RectangleGeometry _artClip = new() { RadiusX = 16, RadiusY = 16 };
@@ -80,6 +84,14 @@ public sealed class MediaWidget : WidgetWindow
         _title.FontSize = 13.5;
         _title.FontWeight = FontWeights.SemiBold;
         _title.TextTrimming = TextTrimming.CharacterEllipsis;
+        _title.Cursor = Cursors.Hand;
+        _title.Tag = "click";
+        _title.ToolTip = "点击查看歌词";
+        _title.MouseLeftButtonUp += async (_, e) =>
+        {
+            e.Handled = true;
+            await ShowLyricsAsync();
+        };
         _artist.FontSize = 10.5;
         _artist.Margin = new Thickness(0, 3, 0, 0);
         _artist.TextTrimming = TextTrimming.CharacterEllipsis;
@@ -130,6 +142,25 @@ public sealed class MediaWidget : WidgetWindow
         controls.Children.Add(_previous);
         controls.Children.Add(_play);
         controls.Children.Add(_next);
+        _repeat.VerticalAlignment = VerticalAlignment.Center;
+        _repeat.Margin = new Thickness(8, 0, 0, 0);
+        _repeat.ToolTip = "循环模式：不循环 → 单曲 → 列表";
+        System.Windows.Automation.AutomationProperties.SetName(_repeat, "循环模式");
+        _repeat.Click += async (_, _) =>
+        {
+            await _service.CycleRepeatAsync();
+            UpdateRepeatButton();
+        };
+        controls.Children.Add(_repeat);
+
+        progressRow.Tag = "click";
+        progressRow.MouseLeftButtonUp += async (_, e) =>
+        {
+            if (_progress.ActualWidth <= 0) return;
+            double fraction = Math.Clamp(e.GetPosition(_progress).X / _progress.ActualWidth, 0, 1);
+            await _service.SeekAsync(fraction);
+            e.Handled = true;
+        };
 
         System.Windows.Automation.AutomationProperties.SetName(_previous, "上一首");
         System.Windows.Automation.AutomationProperties.SetName(_play, "播放/暂停");
@@ -267,6 +298,7 @@ public sealed class MediaWidget : WidgetWindow
         _next.IsEnabled = true;
         _play.IsEnabled = true;
         UpdateProgress();
+        UpdateRepeatButton();
     }
 
     private void ShowEmpty(string message)
@@ -285,6 +317,7 @@ public sealed class MediaWidget : WidgetWindow
         _play.IsEnabled = false;
         _previous.IsEnabled = false;
         _next.IsEnabled = false;
+        _repeat.IsEnabled = false;
     }
 
     private void UpdateProgress()
@@ -302,9 +335,40 @@ public sealed class MediaWidget : WidgetWindow
         _total.Text = snapshot.Duration > TimeSpan.Zero ? Format(snapshot.Duration) : "";
     }
 
+    private void UpdateRepeatButton()
+    {
+        _repeat.IsEnabled = _service.HasSession;
+        _repeat.Variant = _service.RepeatMode == "None" ? GlassButtonVariant.Ghost : GlassButtonVariant.Primary;
+        _repeat.ToolTip = _service.RepeatMode switch
+        {
+            "Track" => "单曲循环",
+            "List" => "列表循环",
+            _ => "不循环",
+        };
+    }
+
     private static string Format(TimeSpan time) => $"{(int)time.TotalMinutes}:{time.Seconds:00}";
 
     protected override void OnSettingsApplied() => ApplyInk();
+
+    private async System.Threading.Tasks.Task ShowLyricsAsync()
+    {
+        var snapshot = _snapshot;
+        if (snapshot is null || !Settings.MediaLyrics) return;
+        string heading = snapshot.Title + (string.IsNullOrWhiteSpace(snapshot.Artist) ? "" : " — " + snapshot.Artist);
+        LyricsWindow.ShowLyrics(Settings, heading, "正在取歌词…");
+        string? lyrics = await _lyrics.FetchAsync(snapshot.Artist, snapshot.Title);
+        LyricsWindow.ShowLyrics(Settings, heading,
+            string.IsNullOrWhiteSpace(lyrics) ? "没有找到这首歌的歌词（lyrics.ovh 未收录或网络不可用）。" : lyrics);
+    }
+
+    internal override void BuildSettingsPage(StackPanel page, SettingsUi ui)
+    {
+        page.Children.Add(ui.Section("歌词", "点击卡片标题查看在线歌词。"));
+        page.Children.Add(ui.Toggle("允许获取在线歌词", "把「歌手 + 歌名」发给 lyrics.ovh 取纯文本歌词，不上传其它信息。",
+            Settings.MediaLyrics, value => Settings.MediaLyrics = value));
+        page.Children.Add(ui.Note("歌词没有时间轴，不会逐句滚动；点击进度条可跳转，播放键右侧的循环按钮切换 不循环/单曲/列表。"));
+    }
 
     public override void Shutdown()
     {

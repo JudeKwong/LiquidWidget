@@ -130,6 +130,9 @@ public sealed class LiquidGlassLayer : FrameworkElement
     /// </summary>
     public int IdleIntervalMs { get; set; } = 50;
 
+    /// <summary>省电倍数：远程桌面/电池/会议时宿主把它调大，抓屏频率等比下降。</summary>
+    public double IdleMultiplier { get; set; } = 1;
+
     /// <summary>
     /// 本地扩展：抓屏完成、合成之前对背景像素做一次修正。
     /// 参数为 BGRA 缓冲、宽、高、屏幕物理坐标。宿主用它把下层玻璃窗口补回背景，
@@ -161,7 +164,9 @@ public sealed class LiquidGlassLayer : FrameworkElement
     private void Tick()
     {
         // 卡片尺寸变化后的 700ms 内用高帧率跟住动画，静止时退回 20fps 省电。
-        var interval = Environment.TickCount64 < _fastUntilTicks ? 16 : Math.Max(16, IdleIntervalMs);
+        var interval = Environment.TickCount64 < _fastUntilTicks
+            ? 16
+            : Math.Clamp(IdleIntervalMs * Math.Clamp(IdleMultiplier, 0.25, 8), 16, 10000);
         if (Math.Abs(_timer.Interval.TotalMilliseconds - interval) > 0.5)
             _timer.Interval = TimeSpan.FromMilliseconds(interval);
         if (_active) Update();

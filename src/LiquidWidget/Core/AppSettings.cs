@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Globalization;
+using System.Linq;
 using System.Text.Json.Serialization;
 
 namespace LiquidWidget.Core;
@@ -25,6 +26,13 @@ public enum WidgetId
     Network,
     Timers,
     Focus,
+    Countdown,
+    Habit,
+    Downloads,
+    Screenshot,
+    Meeting,
+    QuickToggles,
+    Notifications,
 }
 
 /// <summary>卡片尺寸档：内容用 LayoutTransform 等比缩放，窗口尺寸同步变化。</summary>
@@ -44,6 +52,12 @@ public sealed class WidgetState
     public bool Collapsed { get; set; }
     public string Monitor { get; set; } = "";
     public bool? EdgePeek { get; set; }
+    /// <summary>只在 Monitor 记录的那块屏幕显示。</summary>
+    public bool MonitorOnly { get; set; }
+    public bool EdgeDock { get; set; }
+    public string Group { get; set; } = "";
+    /// <summary>手动拖出来的高度（按 100% 尺寸的 DIP），null = 使用尺寸档的默认高度。</summary>
+    public double? CustomHeight { get; set; }
 
     public WidgetState Clone() => new()
     {
@@ -54,6 +68,10 @@ public sealed class WidgetState
         Collapsed = Collapsed,
         Monitor = Monitor,
         EdgePeek = EdgePeek,
+        MonitorOnly = MonitorOnly,
+        EdgeDock = EdgeDock,
+        Group = Group,
+        CustomHeight = CustomHeight,
     };
 }
 
@@ -79,6 +97,8 @@ public sealed class WeatherSnapshot
     public int[] HourCodes { get; set; } = Array.Empty<int>();
     public string[] HourTimes { get; set; } = Array.Empty<string>();
     public double[] HourPrecip { get; set; } = Array.Empty<double>();
+    public double[] MinutelyPrecip { get; set; } = Array.Empty<double>();
+    public string[] MinutelyTimes { get; set; } = Array.Empty<string>();
 }
 
 /// <summary>
@@ -110,6 +130,14 @@ public sealed class AppSettings
     /// <summary>默认开启硬件加速（WPF 走 D3D 渲染管线）；关掉为软件渲染，需重启生效。</summary>
     public bool HardwareAcceleration { get; set; } = true;
     public bool ThemeFollow { get; set; }
+    public bool AccentFromWallpaper { get; set; }
+    /// <summary>磨砂噪点强度（0–1）。</summary>
+    public double GlassNoise { get; set; }
+    /// <summary>边角暗角强度（0–1）。</summary>
+    public double GlassVignette { get; set; }
+    /// <summary>顶部到玻璃的渐变浓度（0–1）。</summary>
+    public double GlassGradient { get; set; }
+    public bool Animations { get; set; } = true;
     public List<MaterialPreset> Presets { get; set; } = new();
     public string ActivePreset { get; set; } = "";
 
@@ -126,9 +154,16 @@ public sealed class AppSettings
     public bool HotkeyEnabled { get; set; } = true;
     public bool PerCardHotkeys { get; set; } = true;
     public bool AutoHideFullscreen { get; set; } = true;
+    public bool OcclusionPause { get; set; } = true;
+    public bool SmartFrameRate { get; set; } = true;
+    public bool AutoRetryCapture { get; set; } = true;
+    /// <summary>网格吸附步长（px），0 = 关闭。</summary>
+    public int GridSnap { get; set; }
+    public bool AlignmentGuides { get; set; } = true;
 
     // 组件
     public Dictionary<string, WidgetState> Widgets { get; set; } = new(StringComparer.OrdinalIgnoreCase);
+    public Dictionary<string, string> GroupActive { get; set; } = new();
 
     // 天气
     public string City { get; set; } = "";
@@ -146,10 +181,14 @@ public sealed class AppSettings
     // 快捷启动（绝对路径，个人数据，只在本地设置里）
     public string[] LauncherItems { get; set; } = Array.Empty<string>();
     public bool LauncherSearch { get; set; } = true;
+    public int LauncherPage { get; set; }
+    public List<string> LauncherRecent { get; set; } = new();
 
     // 待办
     public List<TodoItem> Todos { get; set; } = new();
     public List<TodoItem> TodoArchive { get; set; } = new();
+    /// <summary>可放入网盘同步目录的待办 JSON 文件（手动导出/导入合并）。</summary>
+    public string TodoSyncPath { get; set; } = "";
 
     // 剪贴板（个人数据，只写本地设置，可关掉持久化）
     public List<ClipItem> ClipboardItems { get; set; } = new();
@@ -159,18 +198,25 @@ public sealed class AppSettings
     // 日历
     public string CalendarIcsPath { get; set; } = "";
     public bool CalendarLunar { get; set; } = true;
+    public string[] CalendarSources { get; set; } = Array.Empty<string>();
 
     // 系统监控
     public bool SystemProcesses { get; set; } = true;
     public bool SystemCores { get; set; }
+    public bool SystemGpu { get; set; }
 
     // 音量
     public bool VolumeApps { get; set; } = true;
+    public bool VolumeRemember { get; set; }
+    public bool VolumeDevices { get; set; } = true;
+    public Dictionary<string, double> SavedAppVolumes { get; set; } = new();
 
     // 番茄钟
     public int PomodoroFocus { get; set; } = 25;
     public int PomodoroBreak { get; set; } = 5;
     public bool PomodoroAutoStart { get; set; } = true;
+    public string PomodoroTask { get; set; } = "";
+    public bool PomodoroNoise { get; set; }
     public PomodoroState Pomodoro { get; set; } = new();
     public List<FocusDay> FocusDays { get; set; } = new();
 
@@ -180,6 +226,7 @@ public sealed class AppSettings
 
     // 新卡片
     public string[] WorldClockZones { get; set; } = { "GMT Standard Time", "Eastern Standard Time", "Tokyo Standard Time" };
+    public bool WorldClockMeeting { get; set; }
     public bool BatteryTime { get; set; } = true;
     public string FeedKind { get; set; } = "HN";
     public string FeedUrl { get; set; } = "";
@@ -187,10 +234,24 @@ public sealed class AppSettings
     public string FinanceBase { get; set; } = "USD";
     public bool FinanceCrypto { get; set; } = true;
     public string FinanceTargets { get; set; } = "CNY,EUR,JPY";
+    public string FinanceCoins { get; set; } = "bitcoin,ethereum";
+    public string FinanceAlert { get; set; } = "";
+    public string FinanceAlertDay { get; set; } = "";
     public string ProbeHost { get; set; } = "223.5.5.5";
     public int ProbeSeconds { get; set; } = 30;
     public List<TimerTask> Timers { get; set; } = new();
     public int TimerDefaultMinutes { get; set; } = 10;
+
+    // 自动布局规则 / 新卡片
+    public List<AutoLayoutRule> LayoutRules { get; set; } = new();
+    public List<CountdownItem> Countdowns { get; set; } = new();
+    public List<HabitItem> Habits { get; set; } = new();
+    public string DownloadsFolder { get; set; } = "";
+    public string DownloadsExtensions { get; set; } = ".crdownload;.part;.tmp;.download;.opdownload";
+    public int ScreenshotDelay { get; set; }
+    public bool ScreenshotSaveFile { get; set; }
+    public string MeetingIcsUrl { get; set; } = "";
+    public bool MediaLyrics { get; set; } = true;
 
     // 更新
     public bool AutoCheckUpdate { get; set; } = true;
@@ -227,6 +288,13 @@ public sealed class AppSettings
         WidgetId.Network => "network",
         WidgetId.Timers => "timers",
         WidgetId.Focus => "focus",
+        WidgetId.Countdown => "countdown",
+        WidgetId.Habit => "habit",
+        WidgetId.Downloads => "downloads",
+        WidgetId.Screenshot => "screenshot",
+        WidgetId.Meeting => "meeting",
+        WidgetId.QuickToggles => "quicktoggles",
+        WidgetId.Notifications => "notifications",
         _ => "clock",
     };
 
@@ -267,7 +335,7 @@ public sealed class AppSettings
         NotesActive = Math.Clamp(NotesActive, 0, NotesTabs.Count - 1);
 
         LauncherItems ??= Array.Empty<string>();
-        if (LauncherItems.Length > 6) LauncherItems = LauncherItems[..6];
+        if (LauncherItems.Length > 36) LauncherItems = LauncherItems[..36];
 
         Cities ??= Array.Empty<string>();
         if (Cities.Length == 0 && !string.IsNullOrWhiteSpace(City)) Cities = new[] { City };
@@ -277,6 +345,7 @@ public sealed class AppSettings
         Todos ??= new List<TodoItem>();
         if (Todos.Count > 200) Todos.RemoveRange(200, Todos.Count - 200);
         TodoArchive ??= new List<TodoItem>();
+        TodoSyncPath ??= "";
         if (TodoArchive.Count > 200) TodoArchive.RemoveRange(200, TodoArchive.Count - 200);
 
         ClipboardItems ??= new List<ClipItem>();
@@ -308,6 +377,32 @@ public sealed class AppSettings
         TimerDefaultMinutes = Math.Clamp(TimerDefaultMinutes, 1, 120);
 
         SkippedVersion ??= "";
+
+        GlassNoise = Math.Clamp(GlassNoise, 0, 1);
+        GlassVignette = Math.Clamp(GlassVignette, 0, 1);
+        GlassGradient = Math.Clamp(GlassGradient, 0, 1);
+        GridSnap = Math.Clamp(GridSnap, 0, 80);
+        SavedAppVolumes ??= new Dictionary<string, double>();
+        GroupActive ??= new Dictionary<string, string>();
+        FinanceCoins ??= "bitcoin,ethereum";
+        FinanceAlert ??= "";
+        FinanceAlertDay ??= "";
+        PomodoroTask ??= "";
+        LauncherRecent ??= new List<string>();
+        if (LauncherRecent.Count > 12) LauncherRecent.RemoveRange(12, LauncherRecent.Count - 12);
+        LauncherPage = Math.Clamp(LauncherPage, 0, 20);
+        CalendarSources ??= Array.Empty<string>();
+        CalendarSources = CalendarSources.Where(s => !string.IsNullOrWhiteSpace(s)).Distinct().Take(8).ToArray();
+
+        LayoutRules ??= new List<AutoLayoutRule>();
+        if (LayoutRules.Count > 16) LayoutRules.RemoveRange(16, LayoutRules.Count - 16);
+        Countdowns ??= new List<CountdownItem>();
+        if (Countdowns.Count > 8) Countdowns.RemoveRange(8, Countdowns.Count - 8);
+        Habits ??= new List<HabitItem>();
+        if (Habits.Count > 6) Habits.RemoveRange(6, Habits.Count - 6);
+        DownloadsExtensions ??= ".crdownload;.part;.tmp;.download;.opdownload";
+        ScreenshotDelay = Math.Clamp(ScreenshotDelay, 0, 20);
+        MeetingIcsUrl ??= "";
     }
 }
 
@@ -318,14 +413,30 @@ public sealed class TodoItem
     public string Due { get; set; } = "";
     public int Priority { get; set; }
     public string Repeat { get; set; } = "None";
+    public List<TodoSub> Subs { get; set; } = new();
+    public string RemindAt { get; set; } = "";
+    public bool Reminded { get; set; }
 
-    public TodoItem Clone() => new() { Text = Text, Done = Done, Due = Due, Priority = Priority, Repeat = Repeat };
+    public TodoItem Clone() => new()
+    {
+        Text = Text, Done = Done, Due = Due, Priority = Priority, Repeat = Repeat,
+        Subs = Subs.Select(s => new TodoSub { Text = s.Text, Done = s.Done }).ToList(),
+        RemindAt = RemindAt,
+    };
+}
+
+public sealed class TodoSub
+{
+    public string Text { get; set; } = "";
+    public bool Done { get; set; }
 }
 
 public sealed class NoteTab
 {
     public string Title { get; set; } = "便签";
     public string Text { get; set; } = "";
+    public bool Pinned { get; set; }
+    public bool Preview { get; set; }
 }
 
 public sealed class ClipItem
@@ -394,4 +505,28 @@ public sealed class LayoutEntry
     public double? X { get; set; }
     public double? Y { get; set; }
     public WidgetSize Size { get; set; } = WidgetSize.Normal;
+}
+
+/// <summary>自动布局规则：前台程序 / 时间段 / 电源状态命中时套用某个布局方案。</summary>
+public sealed class AutoLayoutRule
+{
+    public string Name { get; set; } = "";
+    public string Layout { get; set; } = "";
+    /// <summary>Foreground / Time / Power</summary>
+    public string Trigger { get; set; } = "Foreground";
+    /// <summary>程序名（如 game.exe）或 "09:00-18:00" 或 "battery"/"ac"。</summary>
+    public string Value { get; set; } = "";
+    public bool Enabled { get; set; } = true;
+}
+
+public sealed class CountdownItem
+{
+    public string Name { get; set; } = "";
+    public string Date { get; set; } = "";
+}
+
+public sealed class HabitItem
+{
+    public string Name { get; set; } = "";
+    public List<string> Days { get; set; } = new();
 }

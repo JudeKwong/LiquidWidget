@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Threading;
 using LiquidWidget.Controls;
 using LiquidWidget.Core;
+using LiquidWidget.Services;
 using LiquidWidget.Shell;
 
 namespace LiquidWidget.Widgets;
@@ -273,6 +274,12 @@ public sealed class PomodoroWidget : WidgetWindow
         _hint.Text = _isBreak
             ? (completed > 0 ? $"今日已完成 {completed} 个番茄" : $"{Settings.PomodoroBreak} 分钟休息")
             : $"{Settings.PomodoroFocus} 分钟专注 · 空格开始/暂停";
+        if (Settings.PomodoroTask is { Length: > 0 } task)
+            _hint.Text = task + " · " + _hint.Text;
+
+        bool wantNoise = _running && !_isBreak && Settings.PomodoroNoise;
+        if (wantNoise && !WhiteNoise.IsPlaying) WhiteNoise.Start();
+        else if (!wantNoise && WhiteNoise.IsPlaying) WhiteNoise.Stop();
     }
 
     /// <summary>设置里改了时长/自动开始后调用：没在计时时直接套用新时长。</summary>
@@ -302,6 +309,19 @@ public sealed class PomodoroWidget : WidgetWindow
 
     internal override void BuildSettingsPage(StackPanel page, SettingsUi ui)
     {
+        page.Children.Add(ui.Section("任务与声音", "可以把这一轮绑定到一个任务名上，专注时显示在卡片里。"));
+        page.Children.Add(ui.Text("当前任务", Settings.PomodoroTask, value =>
+        {
+            Settings.PomodoroTask = value;
+            UpdateDisplay();
+        }, "例如 写周报 / 复习第三章"));
+        page.Children.Add(ui.Toggle("专注时播放白噪音", "内存里生成的低音量棕噪音，暂停或休息时停止。",
+            Settings.PomodoroNoise, value =>
+            {
+                Settings.PomodoroNoise = value;
+                UpdateDisplay();
+            }));
+
         page.Children.Add(ui.Section("时长", "改动即时生效；正在计时的一轮不会被重算。"));
         page.Children.Add(ui.Number("专注", 5, 90, Settings.PomodoroFocus, "分钟", value =>
         {
@@ -317,6 +337,16 @@ public sealed class PomodoroWidget : WidgetWindow
             Settings.PomodoroAutoStart, value => Settings.PomodoroAutoStart = value));
 
         page.Children.Add(ui.Section("统计", "完成一段专注会记进「专注统计」卡片，保留 90 天。"));
+        int weekMinutes = 0;
+        int weekSessions = 0;
+        var weekStart = DateTime.Today.AddDays(-6).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+        foreach (var day in Settings.FocusDays)
+        {
+            if (string.CompareOrdinal(day.Day, weekStart) < 0) continue;
+            weekMinutes += day.Minutes;
+            weekSessions += day.Sessions;
+        }
+        page.Children.Add(ui.Note($"本周：{weekMinutes} 分钟 · {weekSessions} 个番茄（最近 7 天）。"));
         page.Children.Add(ui.Buttons(
             ("重置本轮", ResetSession),
             ("清空今日记录", () =>
@@ -332,6 +362,7 @@ public sealed class PomodoroWidget : WidgetWindow
     public override void Shutdown()
     {
         _tick.Stop();
+        WhiteNoise.Stop();
         PersistState();
         base.Shutdown();
     }

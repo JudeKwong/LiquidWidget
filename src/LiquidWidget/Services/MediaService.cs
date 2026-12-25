@@ -5,6 +5,7 @@ using System.Threading.Tasks;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using Windows.Media.Control;
+using Windows.Media;
 using Windows.Storage.Streams;
 
 namespace LiquidWidget.Services;
@@ -37,6 +38,9 @@ public sealed class MediaService : IDisposable
     public event EventHandler? Updated;
 
     public bool HasSession => _session is not null;
+
+    /// <summary>当前会话的循环模式：None / Track / List。</summary>
+    public string RepeatMode { get; private set; } = "None";
 
     public sealed record SessionChoice(string App, bool IsPlaying);
 
@@ -155,6 +159,12 @@ public sealed class MediaService : IDisposable
             var properties = await session.TryGetMediaPropertiesAsync();
             var playback = session.GetPlaybackInfo();
             var timeline = session.GetTimelineProperties();
+            RepeatMode = playback?.AutoRepeatMode switch
+            {
+                MediaPlaybackAutoRepeatMode.Track => "Track",
+                MediaPlaybackAutoRepeatMode.List => "List",
+                _ => "None",
+            };
 
             string title = properties?.Title ?? "";
             string artist = properties?.Artist ?? "";
@@ -250,6 +260,38 @@ public sealed class MediaService : IDisposable
     public async Task SkipPreviousAsync()
     {
         try { if (_session is not null) await _session.TrySkipPreviousAsync(); }
+        catch { }
+        _ = RefreshAsync();
+    }
+
+    /// <summary>按 0–1 的比例跳到曲目位置。</summary>
+    public async Task SeekAsync(double fraction)
+    {
+        try
+        {
+            var current = Current;
+            if (_session is null || current is null || current.Duration <= TimeSpan.Zero) return;
+            long ticks = (long)(Math.Clamp(fraction, 0, 1) * current.Duration.Ticks);
+            await _session.TryChangePlaybackPositionAsync(ticks);
+        }
+        catch { }
+        _ = RefreshAsync();
+    }
+
+    /// <summary>循环模式轮换：不循环 → 单曲 → 列表 → 不循环。</summary>
+    public async Task CycleRepeatAsync()
+    {
+        try
+        {
+            if (_session is null) return;
+            var next = RepeatMode switch
+            {
+                "None" => MediaPlaybackAutoRepeatMode.Track,
+                "Track" => MediaPlaybackAutoRepeatMode.List,
+                _ => MediaPlaybackAutoRepeatMode.None,
+            };
+            await _session.TryChangeAutoRepeatModeAsync(next);
+        }
         catch { }
         _ = RefreshAsync();
     }

@@ -224,6 +224,8 @@ public sealed class WeatherWidget : WidgetWindow
                 HourPrecip = result.HourPrecip ?? Array.Empty<double>(),
                 Sunrise = result.Sunrise,
                 Sunset = result.Sunset,
+                MinutelyPrecip = result.MinutelyPrecip ?? Array.Empty<double>(),
+                MinutelyTimes = result.MinutelyTimes ?? Array.Empty<string>(),
             };
 
             Settings.City = result.Label;
@@ -336,6 +338,11 @@ public sealed class WeatherWidget : WidgetWindow
         else
             _sun.Text = "";
 
+        double peak = 0;
+        foreach (double value in snapshot.MinutelyPrecip ?? Array.Empty<double>()) peak = Math.Max(peak, value);
+        if (peak > 0.05)
+            _sun.Text = (_sun.Text.Length > 0 ? _sun.Text + " · " : "") + $"1h 降水 {peak:0.0} mm";
+
         _hourHost.Visibility = Settings.WeatherHourly ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -343,6 +350,22 @@ public sealed class WeatherWidget : WidgetWindow
     {
         _status.Text = text;
         _status.Foreground = Palette.Tertiary;
+    }
+
+    private async System.Threading.Tasks.Task LocateAsync()
+    {
+        SetStatus("定位中…");
+        var located = await _service.LocateAsync(CancellationToken.None);
+        if (located is null)
+        {
+            SetStatus("定位失败");
+            return;
+        }
+        Settings.City = located.Value.City;
+        Settings.Latitude = located.Value.Lat;
+        Settings.Longitude = located.Value.Lon;
+        Store.SaveSoon();
+        await RefreshAsync(force: true);
     }
 
     internal override void BuildSettingsPage(StackPanel page, SettingsUi ui)
@@ -358,6 +381,10 @@ public sealed class WeatherWidget : WidgetWindow
             Store.SaveSoon();
             _ = RefreshAsync(force: true);
         }, "例如 上海 / Tokyo"));
+        page.Children.Add(ui.Buttons(("用当前网络位置", () =>
+        {
+            _ = LocateAsync();
+        })));
 
         page.Children.Add(ui.Toggle("显示逐小时与降水", "未来四小时的温度、天气图标、降水概率与日出日落。",
             Settings.WeatherHourly, value =>

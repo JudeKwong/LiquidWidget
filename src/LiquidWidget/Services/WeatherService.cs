@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Net.Http;
@@ -30,7 +30,9 @@ public sealed record WeatherResult(
     double UvIndex = 0,
     double[]? HourPrecip = null,
     string Sunrise = "",
-    string Sunset = "");
+    string Sunset = "",
+    double[]? MinutelyPrecip = null,
+    string[]? MinutelyTimes = null);
 
 /// <summary>
 /// Open-Meteo（免密钥）天气：城市名先地理编码，再取当前/今日/未来几小时的温度与天气码。
@@ -73,6 +75,7 @@ public sealed class WeatherService
                   + "&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,weather_code,wind_speed_10m"
                    + "&daily=weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,uv_index_max,sunrise,sunset"
                    + "&hourly=temperature_2m,weather_code,precipitation_probability"
+                   + "&minutely_15=precipitation"
                   + "&timezone=auto&forecast_days=2&wind_speed_unit=kmh";
 
         using var response = await Client.GetAsync(url, token).ConfigureAwait(false);
@@ -108,6 +111,30 @@ public sealed class WeatherService
         var hourCodes = new List<int>();
         var hourTimes = new List<string>();
         var hourPrecip = new List<double>();
+        var minutelyPrecip = new List<double>();
+        var minutelyTimes = new List<string>();
+        if (root.TryGetProperty("minutely_15", out var minutely) &&
+            minutely.TryGetProperty("precipitation", out var mins) &&
+            minutely.TryGetProperty("time", out var minTimes))
+        {
+            int startMinute = 0;
+            for (int i = 0; i < minTimes.GetArrayLength(); i++)
+            {
+                var text = minTimes[i].GetString();
+                if (text is not null && DateTime.TryParse(text, CultureInfo.InvariantCulture, DateTimeStyles.None, out var at) && at >= DateTime.Now)
+                {
+                    startMinute = i;
+                    break;
+                }
+            }
+            for (int i = startMinute; i < Math.Min(startMinute + 4, mins.GetArrayLength()); i++)
+            {
+                minutelyPrecip.Add(mins[i].ValueKind == JsonValueKind.Number ? mins[i].GetDouble() : 0);
+                minutelyTimes.Add(DateTime.TryParse(minTimes[i].GetString(), CultureInfo.InvariantCulture, DateTimeStyles.None, out var at)
+                    ? at.ToString("HH:mm", CultureInfo.InvariantCulture)
+                    : "");
+            }
+        }
         if (root.TryGetProperty("hourly", out var hourly)
             && hourly.TryGetProperty("time", out var times)
             && hourly.TryGetProperty("temperature_2m", out var temps)
@@ -145,7 +172,9 @@ public sealed class WeatherService
             aqi, aqiLabel, precip, uv,
             hourPrecip.ToArray(),
             ShortTime(sunrise),
-            ShortTime(sunset));
+            ShortTime(sunset),
+            minutelyPrecip.ToArray(),
+            minutelyTimes.ToArray());
     }
 
     private static async Task<(int Aqi, string Label)> FetchAqiAsync(double lat, double lon, CancellationToken token)
@@ -197,6 +226,28 @@ public sealed class WeatherService
         double lon = GetDouble(first, "longitude");
         string name = first.TryGetProperty("name", out var n) ? n.GetString() ?? city : city;
         return (lat, lon, name);
+    }
+
+    /// <summary>按公网 IP 粗略定位城市（ipapi.co），不需要系统定位权限，也没有精确到街道。</summary>
+    public async Task<(double Lat, double Lon, string City)?> LocateAsync(CancellationToken token)
+    {
+        try
+        {
+            using var response = await Client.GetAsync("https://ipapi.co/json/", token).ConfigureAwait(false);
+            if (!response.IsSuccessStatusCode) return null;
+            await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
+            using var document = await JsonDocument.ParseAsync(stream, cancellationToken: token).ConfigureAwait(false);
+            var root = document.RootElement;
+            string city = root.TryGetProperty("city", out var c) ? c.GetString() ?? "" : "";
+            double lat = root.TryGetProperty("latitude", out var la) && la.ValueKind == JsonValueKind.Number ? la.GetDouble() : 0;
+            double lon = root.TryGetProperty("longitude", out var lo) && lo.ValueKind == JsonValueKind.Number ? lo.GetDouble() : 0;
+            if (lat == 0 && lon == 0) return null;
+            return (lat, lon, city.Length == 0 ? "当前位置" : city);
+        }
+        catch
+        {
+            return null;
+        }
     }
 
     private static double GetDouble(JsonElement element, string name) =>

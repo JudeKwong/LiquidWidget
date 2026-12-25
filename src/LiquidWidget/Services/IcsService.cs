@@ -26,52 +26,100 @@ public static class IcsService
     {
         var result = new List<IcsEvent>();
         if (string.IsNullOrWhiteSpace(path) || !File.Exists(path)) return result;
-
         try
         {
-            var lines = Unfold(File.ReadAllLines(path));
-            string title = "";
-            bool inEvent = false;
-            bool allDay = false;
-            DateTime? start = null;
-
-            foreach (var raw in lines)
-            {
-                var line = raw.TrimEnd('\r');
-                if (line.Equals("BEGIN:VEVENT", StringComparison.OrdinalIgnoreCase))
-                {
-                    inEvent = true;
-                    title = "";
-                    start = null;
-                    allDay = false;
-                    continue;
-                }
-
-                if (line.Equals("END:VEVENT", StringComparison.OrdinalIgnoreCase))
-                {
-                    if (inEvent && start is { } when && when.Date >= DateTime.Today.AddDays(-1) && when < DateTime.Today.AddDays(120))
-                        result.Add(new IcsEvent(when, string.IsNullOrWhiteSpace(title) ? "（无标题）" : title, allDay));
-                    inEvent = false;
-                    continue;
-                }
-
-                if (!inEvent) continue;
-
-                if (line.StartsWith("DTSTART", StringComparison.OrdinalIgnoreCase))
-                {
-                    allDay = line.StartsWith("DTSTART;VALUE=DATE", StringComparison.OrdinalIgnoreCase);
-                    start = ParseDate(line);
-                }
-                else if (line.StartsWith("SUMMARY", StringComparison.OrdinalIgnoreCase))
-                {
-                    int colon = line.IndexOf(':');
-                    if (colon > 0) title = Unescape(line[(colon + 1)..]);
-                }
-            }
+            return Parse(File.ReadAllLines(path), count);
         }
         catch
         {
             return result;
+        }
+    }
+
+    public static List<IcsEvent> UpcomingFromText(string text, int count = 4)
+    {
+        try
+        {
+            return Parse(text.Split('\n'), count);
+        }
+        catch
+        {
+            return new List<IcsEvent>();
+        }
+    }
+
+    private static readonly System.Net.Http.HttpClient Client = new() { Timeout = TimeSpan.FromSeconds(15) };
+
+    /// <summary>支持本地路径或 http(s) 地址的多个来源，合并后按时间排序。</summary>
+    public static async System.Threading.Tasks.Task<List<IcsEvent>> FetchAllAsync(
+        IEnumerable<string> sources, int count = 4, System.Threading.CancellationToken token = default)
+    {
+        var all = new List<IcsEvent>();
+        foreach (var source in sources)
+        {
+            if (string.IsNullOrWhiteSpace(source)) continue;
+            try
+            {
+                if (source.StartsWith("http://", StringComparison.OrdinalIgnoreCase) ||
+                    source.StartsWith("https://", StringComparison.OrdinalIgnoreCase))
+                {
+                    var text = await Client.GetStringAsync(source, token).ConfigureAwait(false);
+                    all.AddRange(UpcomingFromText(text, count));
+                }
+                else if (File.Exists(source))
+                {
+                    all.AddRange(Upcoming(source, count));
+                }
+            }
+            catch
+            {
+                // 单个来源失败不影响其它来源。
+            }
+        }
+        return all.OrderBy(e => e.Start).Take(count).ToList();
+    }
+
+    private static List<IcsEvent> Parse(IEnumerable<string> rawLines, int count)
+    {
+        var result = new List<IcsEvent>();
+        var lines = Unfold(rawLines.ToArray());
+        string title = "";
+        bool inEvent = false;
+        bool allDay = false;
+        DateTime? start = null;
+
+        foreach (var raw in lines)
+        {
+            var line = raw.TrimEnd('\r');
+            if (line.Equals("BEGIN:VEVENT", StringComparison.OrdinalIgnoreCase))
+            {
+                inEvent = true;
+                title = "";
+                start = null;
+                allDay = false;
+                continue;
+            }
+
+            if (line.Equals("END:VEVENT", StringComparison.OrdinalIgnoreCase))
+            {
+                if (inEvent && start is { } when && when.Date >= DateTime.Today.AddDays(-1) && when < DateTime.Today.AddDays(120))
+                    result.Add(new IcsEvent(when, string.IsNullOrWhiteSpace(title) ? "（无标题）" : title, allDay));
+                inEvent = false;
+                continue;
+            }
+
+            if (!inEvent) continue;
+
+            if (line.StartsWith("DTSTART", StringComparison.OrdinalIgnoreCase))
+            {
+                allDay = line.StartsWith("DTSTART;VALUE=DATE", StringComparison.OrdinalIgnoreCase);
+                start = ParseDate(line);
+            }
+            else if (line.StartsWith("SUMMARY", StringComparison.OrdinalIgnoreCase))
+            {
+                int colon = line.IndexOf(':');
+                if (colon > 0) title = Unescape(line[(colon + 1)..]);
+            }
         }
 
         return result.OrderBy(e => e.Start).Take(count).ToList();

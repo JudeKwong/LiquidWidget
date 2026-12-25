@@ -42,6 +42,13 @@ public sealed class GlassChrome
     private int _snapshotWidth;
     private int _snapshotHeight;
     private DateTime _snapshotAt = DateTime.MinValue;
+    private readonly Border _fxGradient = new() { IsHitTestVisible = false };
+    private readonly System.Windows.Shapes.Rectangle _fxNoise = new() { IsHitTestVisible = false };
+    private readonly Border _fxVignette = new() { IsHitTestVisible = false };
+    private static ImageSource? _noiseTile;
+    private DateTime _retryAt = DateTime.MinValue;
+    private int _retryDelaySeconds = 2;
+    private Color? _appliedAccent;
 
     public GlassChrome(Window window, AppSettings settings, double radius = 28, Thickness? contentMargin = null)
     {
@@ -73,8 +80,16 @@ public sealed class GlassChrome
         Root.Children.Add(_fallback);
         Root.Children.Add(Glass);
         Root.Children.Add(Veil);
+        _fxGradient.CornerRadius = new CornerRadius(radius);
+        _fxVignette.CornerRadius = new CornerRadius(radius);
+        _fxNoise.RadiusX = radius;
+        _fxNoise.RadiusY = radius;
+        Root.Children.Add(_fxGradient);
+        Root.Children.Add(_fxNoise);
+        Root.Children.Add(_fxVignette);
         Root.Children.Add(Content);
         Core.Ink.SetPalette(Root, Ink);
+        ApplyEffects();
 
         _health = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _health.Tick += (_, _) => SyncFailureState();
@@ -123,7 +138,75 @@ public sealed class GlassChrome
     {
         _appliedTint = 0;
         Glass.Material = GlassLook.Create(settings);
+        ApplyEffects();
         Activate(settings);
+    }
+
+    /// <summary>磨砂噪点 / 暗角 / 顶部渐变：都画在玻璃与内容之间，不进入合成器与金色哈希。</summary>
+    public void ApplyEffects()
+    {
+        double gradient = Math.Clamp(_settings.GlassGradient, 0, 1);
+        _fxGradient.Visibility = gradient > 0.01 ? Visibility.Visible : Visibility.Collapsed;
+        if (gradient > 0.01)
+        {
+            byte alpha = (byte)Math.Clamp(gradient * 90, 0, 255);
+            _fxGradient.Background = new LinearGradientBrush(
+                Color.FromArgb(alpha, 255, 255, 255), Color.FromArgb(0, 255, 255, 255), 90);
+        }
+
+        double noise = Math.Clamp(_settings.GlassNoise, 0, 1);
+        _fxNoise.Visibility = noise > 0.01 ? Visibility.Visible : Visibility.Collapsed;
+        if (noise > 0.01)
+        {
+            _fxNoise.Fill = new ImageBrush(NoiseTile())
+            {
+                TileMode = TileMode.Tile,
+                Viewbox = new Rect(0, 0, 64, 64),
+                ViewboxUnits = BrushMappingMode.Absolute,
+                Viewport = new Rect(0, 0, 64, 64),
+                ViewportUnits = BrushMappingMode.Absolute,
+                Stretch = Stretch.None,
+            };
+            _fxNoise.Opacity = noise * 0.35;
+        }
+
+        double vignette = Math.Clamp(_settings.GlassVignette, 0, 1);
+        _fxVignette.Visibility = vignette > 0.01 ? Visibility.Visible : Visibility.Collapsed;
+        if (vignette > 0.01)
+        {
+            var brush = new RadialGradientBrush
+            {
+                Center = new Point(0.5, 0.5),
+                GradientOrigin = new Point(0.5, 0.5),
+                RadiusX = 0.75,
+                RadiusY = 0.75,
+            };
+            brush.GradientStops.Add(new GradientStop(Colors.Transparent, 0.5));
+            brush.GradientStops.Add(new GradientStop(Color.FromArgb(255, 0, 0, 0), 1.0));
+            _fxVignette.Background = brush;
+            _fxVignette.Opacity = vignette * 0.55;
+        }
+    }
+
+    private static ImageSource NoiseTile()
+    {
+        if (_noiseTile is not null) return _noiseTile;
+        const int size = 64;
+        var random = new Random(7);
+        var pixels = new byte[size * size * 4];
+        for (int i = 0; i < size * size; i++)
+        {
+            byte value = (byte)random.Next(0, 256);
+            pixels[i * 4] = value;
+            pixels[i * 4 + 1] = value;
+            pixels[i * 4 + 2] = value;
+            pixels[i * 4 + 3] = 255;
+        }
+        var bitmap = new WriteableBitmap(size, size, 96, 96, PixelFormats.Bgra32, null);
+        bitmap.WritePixels(new Int32Rect(0, 0, size, size), pixels, size * 4, 0);
+        bitmap.Freeze();
+        _noiseTile = bitmap;
+        return bitmap;
     }
 
     /// <summary>抓屏连续失败时切回不透明底（粘性失败，需要重新激活才恢复）。</summary>
@@ -134,10 +217,32 @@ public sealed class GlassChrome
         {
             SetFallback(true);
             Ink.SetDarkInk(false);
+
+            if (_settings.AutoRetryCapture)
+            {
+                if (_retryAt == DateTime.MinValue) _retryAt = DateTime.UtcNow.AddSeconds(2);
+                if (DateTime.UtcNow >= _retryAt)
+                {
+                    Glass.ResetFailure();
+                    Activate(_settings);
+                    if (Glass.HasFailed)
+                    {
+                        _retryAt = DateTime.UtcNow.AddSeconds(_retryDelaySeconds);
+                        _retryDelaySeconds = Math.Min(60, _retryDelaySeconds * 2);
+                    }
+                    else
+                    {
+                        _retryAt = DateTime.MinValue;
+                        _retryDelaySeconds = 2;
+                    }
+                }
+            }
         }
         else
         {
             SetFallback(false);
+            _retryAt = DateTime.MinValue;
+            _retryDelaySeconds = 2;
         }
     }
 
@@ -201,6 +306,28 @@ public sealed class GlassChrome
         if (!Glass.IsActive) return;
         ApplyBackdropTint();
         ApplyAdaptive();
+        ApplyAccent();
+        Glass.IdleMultiplier = _settings.SmartFrameRate ? Services.PowerDirector.Factor : 1;
+    }
+
+    private void ApplyAccent()
+    {
+        if (!_settings.AccentFromWallpaper)
+        {
+            if (_appliedAccent is not null)
+            {
+                _appliedAccent = null;
+                Ink.SetAccent(null);
+            }
+            return;
+        }
+
+        var color = Glass.BackdropColor;
+        if (_appliedAccent is { } previous &&
+            Math.Abs(previous.R - color.R) + Math.Abs(previous.G - color.G) + Math.Abs(previous.B - color.B) < 12)
+            return;
+        _appliedAccent = color;
+        Ink.SetAccent(color);
     }
 
     private void ApplyBackdropTint()

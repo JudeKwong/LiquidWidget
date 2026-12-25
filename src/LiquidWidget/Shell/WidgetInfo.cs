@@ -14,6 +14,8 @@ public static class WidgetInfo
         WidgetId.Calendar, WidgetId.Pomodoro, WidgetId.Launcher, WidgetId.Media, WidgetId.Volume,
         WidgetId.Todo, WidgetId.Clipboard, WidgetId.WorldClock, WidgetId.Battery, WidgetId.Feed,
         WidgetId.Finance, WidgetId.Network, WidgetId.Timers, WidgetId.Focus,
+        WidgetId.Countdown, WidgetId.Habit, WidgetId.Downloads, WidgetId.Screenshot,
+        WidgetId.Meeting, WidgetId.QuickToggles, WidgetId.Notifications,
     };
 
     public static Size SizeOf(WidgetId id) => id switch
@@ -21,7 +23,7 @@ public static class WidgetInfo
         WidgetId.Clock => new Size(340, 152),
         WidgetId.System => new Size(340, 320),
         WidgetId.Weather => new Size(340, 252),
-        WidgetId.Notes => new Size(340, 268),
+        WidgetId.Notes => new Size(340, 300),
         WidgetId.Calendar => new Size(340, 316),
         WidgetId.Pomodoro => new Size(340, 208),
         WidgetId.Launcher => new Size(340, 268),
@@ -36,6 +38,13 @@ public static class WidgetInfo
         WidgetId.Network => new Size(340, 196),
         WidgetId.Timers => new Size(340, 272),
         WidgetId.Focus => new Size(340, 226),
+        WidgetId.Countdown => new Size(340, 222),
+        WidgetId.Habit => new Size(340, 238),
+        WidgetId.Downloads => new Size(340, 218),
+        WidgetId.Screenshot => new Size(340, 190),
+        WidgetId.Meeting => new Size(340, 232),
+        WidgetId.QuickToggles => new Size(340, 176),
+        WidgetId.Notifications => new Size(340, 190),
         _ => new Size(340, 260),
     };
 
@@ -73,7 +82,14 @@ public static class WidgetInfo
         WidgetId.Finance => "汇率行情",
         WidgetId.Network => "网络延迟",
         WidgetId.Timers => "计时器",
-        _ => "专注统计",
+        WidgetId.Focus => "专注统计",
+        WidgetId.Countdown => "倒数日",
+        WidgetId.Habit => "习惯打卡",
+        WidgetId.Downloads => "下载进度",
+        WidgetId.Screenshot => "截图",
+        WidgetId.Meeting => "会议",
+        WidgetId.QuickToggles => "快捷开关",
+        _ => "通知未读",
     };
 
     public static string Description(WidgetId id) => id switch
@@ -95,7 +111,14 @@ public static class WidgetInfo
         WidgetId.Finance => "汇率与加密货币行情",
         WidgetId.Network => "网关与公网延迟曲线",
         WidgetId.Timers => "多路倒计时同时运行",
-        _ => "今日与本周专注时长",
+        WidgetId.Focus => "今日与本周专注时长",
+        WidgetId.Countdown => "重要日子的倒数",
+        WidgetId.Habit => "连续打卡与最近 30 天",
+        WidgetId.Downloads => "监视下载目录里的未完成文件",
+        WidgetId.Screenshot => "延时截图并复制到剪贴板",
+        WidgetId.Meeting => "从 Outlook/Teams 的 ICS 地址读下一场会",
+        WidgetId.QuickToggles => "Wi-Fi 与蓝牙开关",
+        _ => "系统通知未读数",
     };
 
     public static IconKind Icon(WidgetId id) => id switch
@@ -117,6 +140,13 @@ public static class WidgetInfo
         WidgetId.Finance => IconKind.Coin,
         WidgetId.Network => IconKind.Wifi,
         WidgetId.Timers => IconKind.Stopwatch,
-        _ => IconKind.Chart,
+        WidgetId.Focus => IconKind.Chart,
+        WidgetId.Countdown => IconKind.Hourglass,
+        WidgetId.Habit => IconKind.Repeat,
+        WidgetId.Downloads => IconKind.Download,
+        WidgetId.Screenshot => IconKind.Camera,
+        WidgetId.Meeting => IconKind.Users,
+        WidgetId.QuickToggles => IconKind.Toggle,
+        _ => IconKind.Bell,
     };
 }

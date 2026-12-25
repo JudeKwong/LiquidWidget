@@ -32,6 +32,9 @@ public sealed class InkPalette
     /// <summary>true = 浅色背景上用的深墨；false = 深色背景上的白墨。</summary>
     public bool DarkInk { get; private set; }
 
+    private Color _baseAccent = Colors.White;
+    private Color _baseAccentSoft = Colors.White;
+
     public event EventHandler? Changed;
 
     public InkPalette(bool darkInk = false)
@@ -50,6 +53,8 @@ public sealed class InkPalette
 
     private void Apply(InkColors colors, bool animate)
     {
+        _baseAccent = colors.Accent;
+        _baseAccentSoft = colors.AccentSoft;
         Set(Primary, colors.Primary, animate);
         Set(Secondary, colors.Secondary, animate);
         Set(Tertiary, colors.Tertiary, animate);
@@ -64,6 +69,23 @@ public sealed class InkPalette
         Set(TrackFill, colors.TrackFill, animate);
         Set(Knob, colors.Knob, animate);
         Set(Danger, colors.Danger, animate);
+    }
+
+    /// <summary>用壁纸主色派生出强调色；传 null 恢复主题默认。</summary>
+    public void SetAccent(Color? accent)
+    {
+        if (accent is null)
+        {
+            Set(Accent, _baseAccent, false);
+            Set(AccentSoft, _baseAccentSoft, false);
+            return;
+        }
+
+        var color = accent.Value;
+        var bright = Color.FromArgb(0xFF, (byte)Math.Min(255, color.R + 40), (byte)Math.Min(255, color.G + 40), (byte)Math.Min(255, color.B + 40));
+        var soft = Color.FromArgb(0x40, color.R, color.G, color.B);
+        Set(Accent, bright, false);
+        Set(AccentSoft, soft, false);
     }
 
     private static void Set(SolidColorBrush brush, Color to, bool animate)

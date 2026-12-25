@@ -4,6 +4,7 @@ using System.Linq;
 using System.Windows;
 using System.Windows.Threading;
 using LiquidWidget.Core;
+using LiquidWidget.Services;
 using LiquidWidget.Widgets;
 using Microsoft.Win32;
 
@@ -23,6 +24,8 @@ public sealed class WidgetManager
     private readonly List<WidgetWindow> _autoHidden = new();
     private bool _fullscreenHidden;
     private bool _suspended;
+    private string _ruleAppliedLayout = "";
+    private string _layoutBeforeRule = "";
     private ControlCenterWindow? _center;
     private ToastWindow? _toast;
 
@@ -31,11 +34,17 @@ public sealed class WidgetManager
         _settings = settings;
         _store = store;
         _autoHideTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(1) };
-        _autoHideTimer.Tick += (_, _) => CheckFullscreen();
+        _autoHideTimer.Tick += (_, _) =>
+        {
+            CheckFullscreen();
+            CheckLayoutRules();
+            CheckReminders();
+        };
         _autoHideTimer.Start();
 
         try { SystemEvents.DisplaySettingsChanged += OnDisplayChanged; } catch { }
         ApplyCardHotKeys();
+        WidgetWindow.GroupActiveChanged += (_, _) => ApplyGroups();
     }
 
     public AppSettings Settings => _settings;
@@ -54,6 +63,7 @@ public sealed class WidgetManager
         foreach (var id in WidgetInfo.Order)
             if (_settings.State(id).Enabled)
                 EnsureWindow(id).Show();
+        ApplyGroups();
     }
 
     public bool IsEnabled(WidgetId id) => _settings.State(id).Enabled;
@@ -81,7 +91,14 @@ public sealed class WidgetManager
             WidgetId.Finance => new FinanceWidget(_settings, _store),
             WidgetId.Network => new NetworkWidget(_settings, _store),
             WidgetId.Timers => new TimersWidget(_settings, _store),
-            _ => new FocusWidget(_settings, _store),
+            WidgetId.Focus => new FocusWidget(_settings, _store),
+            WidgetId.Countdown => new CountdownWidget(_settings, _store),
+            WidgetId.Habit => new HabitWidget(_settings, _store),
+            WidgetId.Downloads => new DownloadsWidget(_settings, _store),
+            WidgetId.Screenshot => new ScreenshotWidget(_settings, _store),
+            WidgetId.Meeting => new MeetingWidget(_settings, _store),
+            WidgetId.QuickToggles => new QuickTogglesWidget(_settings, _store),
+            _ => new NotificationsWidget(_settings, _store),
         };
         window.DefaultPosition = DefaultPosition(id);
         window.SettingsRequested += (_, _) => ShowControlCenter();
@@ -103,7 +120,7 @@ public sealed class WidgetManager
         {
             var window = EnsureWindow(id);
             window.ApplySettings();
-            window.Show();
+            if (AllowedOnMonitor(id, window)) window.Show();
             window.Refresh();
         }
         else if (_windows.TryGetValue(id, out var window))
@@ -112,6 +129,7 @@ public sealed class WidgetManager
         }
         _store.SaveSoon();
         Changed?.Invoke(this, EventArgs.Empty);
+        ApplyGroups();
     }
 
     public void ShowAll()
@@ -134,9 +152,59 @@ public sealed class WidgetManager
     /// <summary>行为类设置（置顶、抓屏排除、尺寸、点穿）变化时全量刷新。</summary>
     public void ApplyAll()
     {
-        foreach (var window in _windows.Values) window.ApplySettings();
+        foreach (var window in _windows.Values)
+        {
+            window.ApplySettings();
+            if (_settings.State(window.Id).Enabled && !AllowedOnMonitor(window.Id, window)) window.Hide();
+        }
         _center?.ApplyAppearance();
         ApplyCardHotKeys();
+        ApplyGroups();
+    }
+
+    /// <summary>卡片分组：同一组的成员只显示 GroupActive 指向的那一张。</summary>
+    public void ApplyGroups()
+    {
+        var groups = new Dictionary<string, List<WidgetId>>(StringComparer.OrdinalIgnoreCase);
+        foreach (var id in WidgetInfo.Order)
+        {
+            string group = (_settings.State(id).Group ?? "").Trim();
+            if (group.Length == 0) continue;
+            if (!groups.TryGetValue(group, out var list)) groups[group] = list = new List<WidgetId>();
+            list.Add(id);
+        }
+
+        foreach (var pair in groups)
+        {
+            if (pair.Value.Count <= 1) continue;
+            string group = pair.Key;
+            if (!_settings.GroupActive.TryGetValue(group, out var active) || string.IsNullOrEmpty(active))
+                active = AppSettings.Key(pair.Value[0]);
+
+            var activeId = IdOf(active);
+            if (activeId is null || !pair.Value.Contains(activeId.Value)) activeId = pair.Value[0];
+            if (!_settings.State(activeId.Value).Enabled)
+            {
+                var enabled = pair.Value.Where(id => _settings.State(id).Enabled).ToList();
+                if (enabled.Count > 0) activeId = enabled[0];
+            }
+            _settings.GroupActive[group] = AppSettings.Key(activeId.Value);
+
+            foreach (var id in pair.Value)
+            {
+                bool shouldShow = id == activeId.Value && _settings.State(id).Enabled;
+                if (shouldShow)
+                {
+                    var window = EnsureWindow(id);
+                    if (!AllowedOnMonitor(id, window)) { window.Hide(); continue; }
+                    if (!window.IsVisible) window.Show();
+                }
+                else if (_windows.TryGetValue(id, out var hidden) && hidden.IsVisible)
+                {
+                    hidden.Hide();
+                }
+            }
+        }
     }
 
     public void SetCity(string city)
@@ -397,6 +465,126 @@ public sealed class WidgetManager
         {
             try { window.ClampToVisible(); } catch { }
         }
+        ApplyMonitorFilter();
+    }
+
+    /// <summary>「只在这一块屏幕显示」：卡片中心所在显示器不是它记住的那块就藏起来。</summary>
+    private bool AllowedOnMonitor(WidgetId id, WidgetWindow window)
+    {
+        var state = _settings.State(id);
+        if (!state.MonitorOnly || string.IsNullOrEmpty(state.Monitor)) return true;
+        try
+        {
+            var monitor = Native.MonitorOf(new Point(window.Left + window.Width / 2, window.Top + window.Height / 2));
+            return string.Equals(monitor.Device, state.Monitor, StringComparison.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return true;
+        }
+    }
+
+    private void ApplyMonitorFilter()
+    {
+        foreach (var pair in _windows)
+        {
+            var state = _settings.State(pair.Key);
+            if (!state.MonitorOnly) continue;
+            if (AllowedOnMonitor(pair.Key, pair.Value))
+            {
+                if (state.Enabled && !pair.Value.IsVisible) pair.Value.Show();
+            }
+            else if (pair.Value.IsVisible)
+            {
+                pair.Value.Hide();
+            }
+        }
+    }
+
+    /// <summary>按规则自动切换布局：第一条命中的规则生效，都不命中就回到进入规则前的布局。</summary>
+    private void CheckLayoutRules()
+    {
+        if (_settings.LayoutRules.Count == 0)
+        {
+            if (_ruleAppliedLayout.Length > 0)
+            {
+                string restore = _layoutBeforeRule;
+                _ruleAppliedLayout = "";
+                _layoutBeforeRule = "";
+                if (restore.Length > 0 && _settings.Layouts.Any(p => string.Equals(p.Name, restore, StringComparison.OrdinalIgnoreCase)))
+                    ApplyLayout(restore);
+            }
+            return;
+        }
+
+        string match = "";
+        foreach (var rule in _settings.LayoutRules)
+        {
+            if (!rule.Enabled || string.IsNullOrWhiteSpace(rule.Layout)) continue;
+            if (!_settings.Layouts.Any(p => string.Equals(p.Name, rule.Layout, StringComparison.OrdinalIgnoreCase))) continue;
+            if (Matches(rule)) { match = rule.Layout; break; }
+        }
+
+        if (match.Length > 0)
+        {
+            if (string.Equals(match, _ruleAppliedLayout, StringComparison.OrdinalIgnoreCase)) return;
+            if (_ruleAppliedLayout.Length == 0) _layoutBeforeRule = _settings.ActiveLayout;
+            _ruleAppliedLayout = match;
+            ApplyLayout(match);
+        }
+        else if (_ruleAppliedLayout.Length > 0)
+        {
+            string restore = _layoutBeforeRule;
+            _ruleAppliedLayout = "";
+            _layoutBeforeRule = "";
+            if (restore.Length > 0 && _settings.Layouts.Any(p => string.Equals(p.Name, restore, StringComparison.OrdinalIgnoreCase)))
+                ApplyLayout(restore);
+        }
+    }
+
+    private static bool Matches(AutoLayoutRule rule)
+    {
+        string value = (rule.Value ?? "").Trim();
+        switch (rule.Trigger)
+        {
+            case "Time":
+            {
+                var parts = value.Split('-', StringSplitOptions.TrimEntries);
+                if (parts.Length != 2 ||
+                    !TimeSpan.TryParse(parts[0], out var start) || !TimeSpan.TryParse(parts[1], out var end)) return false;
+                var now = DateTime.Now.TimeOfDay;
+                if (start <= end) return now >= start && now < end;
+                return now >= start || now < end;
+            }
+            case "Power":
+            {
+                var battery = BatteryService.Read();
+                if (value.Equals("battery", StringComparison.OrdinalIgnoreCase)) return battery.HasBattery && !battery.AcOnline;
+                if (value.Equals("ac", StringComparison.OrdinalIgnoreCase)) return battery.AcOnline;
+                return false;
+            }
+            default:
+            {
+                string foreground = Native.ForegroundProcessName();
+                if (foreground.Length == 0 || foreground.Equals("LiquidWidget", StringComparison.OrdinalIgnoreCase)) return false;
+                string wanted = value.EndsWith(".exe", StringComparison.OrdinalIgnoreCase) ? value[..^4] : value;
+                return foreground.Equals(wanted, StringComparison.OrdinalIgnoreCase);
+            }
+        }
+    }
+
+    private void CheckReminders()
+    {
+        bool changed = false;
+        foreach (var item in _settings.Todos)
+        {
+            if (item.Reminded || string.IsNullOrWhiteSpace(item.RemindAt) || item.Done) continue;
+            if (!DateTime.TryParse(item.RemindAt, out var at) || at > DateTime.Now) continue;
+            item.Reminded = true;
+            changed = true;
+            Notify("待办提醒", item.Text);
+        }
+        if (changed) _store.SaveSoon();
     }
 
     /// <summary>前台是全屏应用/游戏时把卡片临时收起，退出全屏后恢复。</summary>

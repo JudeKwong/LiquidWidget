@@ -21,13 +21,16 @@ namespace LiquidWidget.Widgets;
 /// </summary>
 public sealed class LauncherWidget : WidgetWindow
 {
-    private const int MaxItems = 6;
+    private const int MaxItems = 36;
+    private const int PageSize = 6;
 
     private readonly UniformGrid _grid = new() { Columns = 3, Rows = 2 };
     private readonly List<string> _items;
     private Grid _searchRow = new();
     private TextBox? _search;
     private string _filter = "";
+    private readonly StackPanel _pager = new() { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Center };
+    private readonly TextBlock _pageLabel = new();
 
     public LauncherWidget(AppSettings settings, SettingsStore store)
         : base(WidgetId.Launcher, settings, store, 340, 268)
@@ -45,6 +48,19 @@ public sealed class LauncherWidget : WidgetWindow
         var header = new Grid { Height = 18 };
         header.Children.Add(Ui.Label("快捷启动", 11, Palette.Tertiary));
         header.Children.Add(hint);
+        hint.Visibility = Visibility.Collapsed;
+
+        var prev = new GlassButton { Icon = IconKind.ChevronLeft, Width = 20, Height = 20, Pad = 2, Variant = GlassButtonVariant.Ghost };
+        prev.Click += (_, _) => ChangePage(-1);
+        _pageLabel.FontSize = 9.5;
+        _pageLabel.VerticalAlignment = VerticalAlignment.Center;
+        _pageLabel.Margin = new Thickness(4, 0, 4, 0);
+        var next = new GlassButton { Icon = IconKind.ChevronRight, Width = 20, Height = 20, Pad = 2, Variant = GlassButtonVariant.Ghost };
+        next.Click += (_, _) => ChangePage(1);
+        _pager.Children.Add(prev);
+        _pager.Children.Add(_pageLabel);
+        _pager.Children.Add(next);
+        header.Children.Add(_pager);
 
         _grid.Height = 168;
         _grid.Margin = new Thickness(0, 6, 0, 0);
@@ -88,25 +104,56 @@ public sealed class LauncherWidget : WidgetWindow
 
     private IEnumerable<string> VisibleItems()
     {
-        if (_filter.Length == 0) return _items;
-        return _items.Where(p => Path.GetFileNameWithoutExtension(p)
-            .Contains(_filter, StringComparison.OrdinalIgnoreCase));
+        IEnumerable<string> source = _items;
+        if (_filter.Length > 0)
+        {
+            source = source.Where(p => Path.GetFileNameWithoutExtension(p)
+                .Contains(_filter, StringComparison.OrdinalIgnoreCase));
+            return source;
+        }
+
+        if (Settings.LauncherRecent is { Count: > 0 })
+        {
+            source = source.OrderBy(p =>
+            {
+                int index = Settings.LauncherRecent.IndexOf(p);
+                return index < 0 ? int.MaxValue : index;
+            });
+        }
+
+        int page = Math.Clamp(Settings.LauncherPage, 0, Math.Max(0, (source.Count() - 1) / PageSize));
+        return source.Skip(page * PageSize).Take(PageSize);
     }
 
     private void BuildTiles()
     {
         _grid.Children.Clear();
         var visible = VisibleItems().ToList();
+        int pages = Math.Max(1, (int)Math.Ceiling(_items.Count / (double)PageSize));
+        if (_filter.Length > 0) pages = 1;
+        _pageLabel.Text = $"{Math.Min(pages, Math.Max(1, Settings.LauncherPage + 1))}/{pages}";
+        _pager.Visibility = pages > 1 ? Visibility.Visible : Visibility.Collapsed;
         for (int i = 0; i < MaxItems; i++)
-            _grid.Children.Add(BuildTile(i < visible.Count ? visible[i] : null));
+        {
+            if (i > PageSize - 1) break;
+            _grid.Children.Add(BuildTile(i < visible.Count ? visible[i] : null, allowAdd: _filter.Length == 0));
+        }
     }
 
-    private FrameworkElement BuildTile(string? path)
+    private void ChangePage(int delta)
+    {
+        int pages = Math.Max(1, (int)Math.Ceiling(_items.Count / (double)PageSize));
+        Settings.LauncherPage = ((Settings.LauncherPage + delta) % pages + pages) % pages;
+        Store.SaveSoon();
+        BuildTiles();
+    }
+
+    private FrameworkElement BuildTile(string? path, bool allowAdd)
     {
         var tile = new LauncherTile
         {
             Margin = new Thickness(4),
-            Caption = path is null ? (_filter.Length > 0 ? "" : "添加") : Path.GetFileNameWithoutExtension(path),
+            Caption = path is null ? (allowAdd ? "添加" : "") : Path.GetFileNameWithoutExtension(path),
             IsEmpty = path is null,
             IconSource = path is null ? null : ShellIcons.Get(path),
             ToolTip = path is null ? "选择一个程序或快捷方式，也可以把文件拖进来" : path + "\n右键移除",
@@ -136,7 +183,7 @@ public sealed class LauncherWidget : WidgetWindow
         {
             if (path is null)
             {
-                if (_filter.Length == 0) AddItem();
+                if (allowAdd) AddItem();
             }
             else
             {
@@ -185,6 +232,11 @@ public sealed class LauncherWidget : WidgetWindow
         try
         {
             Process.Start(new ProcessStartInfo(path) { UseShellExecute = true });
+            Settings.LauncherRecent.Remove(path);
+            Settings.LauncherRecent.Insert(0, path);
+            if (Settings.LauncherRecent.Count > 12) Settings.LauncherRecent.RemoveRange(12, Settings.LauncherRecent.Count - 12);
+            Store.SaveSoon();
+            BuildTiles();
         }
         catch (Exception ex)
         {

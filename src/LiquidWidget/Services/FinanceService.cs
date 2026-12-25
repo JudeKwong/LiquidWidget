@@ -25,7 +25,7 @@ public sealed class FinanceService
         return client;
     }
 
-    public async Task<List<Quote>> FetchAsync(string baseCurrency, string targets, bool crypto, CancellationToken token)
+    public async Task<List<Quote>> FetchAsync(string baseCurrency, string targets, bool crypto, CancellationToken token, string? coins = null)
     {
         var quotes = new List<Quote>();
         string from = string.IsNullOrWhiteSpace(baseCurrency) ? "USD" : baseCurrency.Trim().ToUpperInvariant();
@@ -58,18 +58,22 @@ public sealed class FinanceService
         {
             try
             {
-                const string url = "https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum&vs_currencies=usd&include_24hr_change=true";
+                var ids = (coins ?? "bitcoin,ethereum").Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
+                if (ids.Length == 0) ids = new[] { "bitcoin", "ethereum" };
+                if (ids.Length > 8) ids = ids[..8];
+                string url = "https://api.coingecko.com/api/v3/simple/price?ids=" + Uri.EscapeDataString(string.Join(',', ids)) +
+                             "&vs_currencies=usd&include_24hr_change=true";
                 using var response = await Client.GetAsync(url, token).ConfigureAwait(false);
                 if (response.IsSuccessStatusCode)
                 {
                     await using var stream = await response.Content.ReadAsStreamAsync(token).ConfigureAwait(false);
                     using var document = await JsonDocument.ParseAsync(stream, cancellationToken: token).ConfigureAwait(false);
-                    foreach (var coin in new[] { ("bitcoin", "BTC"), ("ethereum", "ETH") })
+                    foreach (var id in ids)
                     {
-                        if (!document.RootElement.TryGetProperty(coin.Item1, out var node)) continue;
+                        if (!document.RootElement.TryGetProperty(id, out var node)) continue;
                         if (!node.TryGetProperty("usd", out var price)) continue;
                         double change = node.TryGetProperty("usd_24h_change", out var ch) ? ch.GetDouble() : 0;
-                        quotes.Add(new Quote(coin.Item2, "$" + price.GetDouble().ToString("#,0.##", CultureInfo.InvariantCulture), change, "24h"));
+                        quotes.Add(new Quote(CoinSymbol(id), "$" + price.GetDouble().ToString("#,0.##", CultureInfo.InvariantCulture), change, "24h"));
                     }
                 }
             }
@@ -81,4 +85,17 @@ public sealed class FinanceService
 
         return quotes;
     }
+
+    private static string CoinSymbol(string id) => id.ToLowerInvariant() switch
+    {
+        "bitcoin" => "BTC",
+        "ethereum" => "ETH",
+        "solana" => "SOL",
+        "dogecoin" => "DOGE",
+        "ripple" => "XRP",
+        "cardano" => "ADA",
+        "binancecoin" => "BNB",
+        "tron" => "TRX",
+        _ => id.Length <= 6 ? id.ToUpperInvariant() : id[..6].ToUpperInvariant(),
+    };
 }

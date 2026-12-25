@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Threading;
 using LiquidWidget.Controls;
@@ -30,6 +31,8 @@ public sealed class VolumeWidget : WidgetWindow
     private bool _syncing;
     private bool _available;
     private bool _appsAvailable;
+    private string _outputName = "";
+    private readonly HashSet<string> _restoredApps = new();
 
     public VolumeWidget(AppSettings settings, SettingsStore store)
         : base(WidgetId.Volume, settings, store, 340, 328)
@@ -48,6 +51,14 @@ public sealed class VolumeWidget : WidgetWindow
         _device.HorizontalAlignment = HorizontalAlignment.Right;
         _device.VerticalAlignment = VerticalAlignment.Center;
         _device.Text = _available ? "系统主音量" : "无法读取音频设备";
+        _device.Cursor = Cursors.Hand;
+        _device.Tag = "click";
+        _device.ToolTip = "点击切换输出设备";
+        _device.MouseLeftButtonUp += (_, e) =>
+        {
+            e.Handled = true;
+            CycleOutput();
+        };
 
         var header = new Grid { Height = 18 };
         header.Children.Add(Ui.Label("音量", 11, Palette.Tertiary));
@@ -97,6 +108,7 @@ public sealed class VolumeWidget : WidgetWindow
 
         SetContent(root);
         ApplyInk();
+        RefreshOutputName();
         SyncFromSystem();
         ApplyOptions();
 
@@ -142,8 +154,43 @@ public sealed class VolumeWidget : WidgetWindow
 
         _mute.Icon = muted ? IconKind.VolumeMute : IconKind.Volume;
         _percent.Text = muted ? "静音" : $"{(int)Math.Round(volume * 100)}%";
-        _device.Text = muted ? "已静音" : "系统主音量";
+        _device.Text = _outputName.Length > 0
+            ? (muted ? "静音 · " : "") + _outputName + " ▸"
+            : (muted ? "已静音" : "系统主音量");
         ApplyInk();
+    }
+
+    private void RefreshOutputName()
+    {
+        _outputName = "";
+        if (!Settings.VolumeDevices) return;
+        try
+        {
+            var endpoints = _service.Endpoints();
+            var current = endpoints.Find(e => e.IsDefault);
+            if (current is not null)
+            {
+                string name = current.Name;
+                _outputName = name.Length > 16 ? name[..16] : name;
+            }
+        }
+        catch
+        {
+            // 拿不到名称就不显示。
+        }
+    }
+
+    private void CycleOutput()
+    {
+        if (!Settings.VolumeDevices) return;
+        var next = _service.CycleDefault();
+        if (next is null)
+        {
+            _device.ToolTip = "没有可切换的输出设备（或系统拒绝切换）";
+            return;
+        }
+        _outputName = next.Length > 16 ? next[..16] : next;
+        SyncFromSystem();
     }
 
     private void UpdatePercent()
@@ -183,7 +230,16 @@ public sealed class VolumeWidget : WidgetWindow
 
         _appPanel.Children.Clear();
         foreach (var app in apps)
+        {
+            if (Settings.VolumeRemember && _restoredApps.Add(app.Name) &&
+                Settings.SavedAppVolumes.TryGetValue(app.Name, out double saved) &&
+                Math.Abs(saved - app.Volume) > 0.02)
+            {
+                _appService.SetVolume(app, saved);
+                app.Volume = saved;
+            }
             _appPanel.Children.Add(BuildAppRow(app));
+        }
     }
 
     private FrameworkElement BuildAppRow(AppVolume app)
@@ -220,6 +276,11 @@ public sealed class VolumeWidget : WidgetWindow
             app.Volume = e.NewValue;
             _appService.SetVolume(app, e.NewValue);
             value.Text = $"{(int)Math.Round(e.NewValue * 100)}%";
+            if (Settings.VolumeRemember)
+            {
+                Settings.SavedAppVolumes[app.Name] = e.NewValue;
+                Store.SaveSoon();
+            }
         };
 
         row.Children.Add(name);
@@ -231,6 +292,8 @@ public sealed class VolumeWidget : WidgetWindow
     protected override void OnSettingsApplied()
     {
         ApplyInk();
+        RefreshOutputName();
+        SyncFromSystem();
         ApplyOptions();
     }
 
@@ -244,6 +307,10 @@ public sealed class VolumeWidget : WidgetWindow
                 ApplyOptions();
                 if (value) RefreshApps();
             }));
+        page.Children.Add(ui.Toggle("记住每应用音量", "下次这个应用再出声时自动套用上次调好的音量（按进程名记）。",
+            Settings.VolumeRemember, value => Settings.VolumeRemember = value));
+        page.Children.Add(ui.Toggle("显示输出设备切换", "点卡片右上角的设备名，在可用播放设备之间循环切换默认输出。",
+            Settings.VolumeDevices, value => Settings.VolumeDevices = value));
         page.Children.Add(ui.Note(_appsAvailable
             ? "列表每 2.5 秒刷新一次，鼠标停在卡片上时暂停刷新。"
             : "当前系统没能枚举出音频会话，可能被其他程序独占。"));

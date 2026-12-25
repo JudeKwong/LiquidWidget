@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.IO;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -440,6 +441,17 @@ public sealed class ControlCenterWindow : Window
                 _manager.ApplyAll();
             }));
 
+        page.Children.Add(_ui.Choice("网格吸附", new[]
+        {
+            ("0", "关闭"), ("8", "8 px"), ("16", "16 px"), ("24", "24 px"),
+        }, _settings.GridSnap.ToString(), key =>
+        {
+            _settings.GridSnap = int.TryParse(key, out int value) ? value : 0;
+        }));
+
+        page.Children.Add(_ui.Toggle("对齐参考线", "吸附到屏幕边或其他卡片时，显示一条贯穿屏幕的细线。",
+            _settings.AlignmentGuides, value => _settings.AlignmentGuides = value));
+
         page.Children.Add(_ui.Buttons(
             ("重置全部卡片位置", () =>
             {
@@ -457,11 +469,132 @@ public sealed class ControlCenterWindow : Window
                 RefreshFromSettings();
             })));
 
+        BuildLayoutRules(page);
+
         var note = Ui.Label("跨屏拖动会记住坐标和所在显示器；显示器拔插后卡片会自动拉回可视区域。", 10, Palette.Tertiary);
         note.TextWrapping = TextWrapping.Wrap;
         note.Margin = new Thickness(0, 16, 0, 0);
         page.Children.Add(note);
         return page;
+    }
+
+    /// <summary>自动布局规则：列表 + 添加表单。</summary>
+    private void BuildLayoutRules(StackPanel page)
+    {
+        var section = _ui!.Section("自动切换规则", "前台程序、时间段或电源状态命中时套用某个已保存的布局；都不命中时回到进入规则前的布局。");
+        page.Children.Add(section);
+
+        foreach (var rule in _settings.LayoutRules)
+        {
+            var row = new Grid { Height = 42, Margin = new Thickness(0, 0, 0, 6) };
+            row.Children.Add(new GlassSurface { CornerRadius = 14 });
+            string trigger = rule.Trigger switch { "Time" => "时间段", "Power" => "电源", _ => "前台" };
+            var label = Ui.Label($"{trigger} {rule.Value} → {rule.Layout}", 11.5, Palette.Primary);
+            label.Margin = new Thickness(12, 0, 40, 0);
+            label.VerticalAlignment = VerticalAlignment.Center;
+            label.TextTrimming = TextTrimming.CharacterEllipsis;
+            var delete = new GlassButton
+            {
+                Icon = IconKind.Close,
+                Width = 24,
+                Height = 24,
+                Pad = 4,
+                Variant = GlassButtonVariant.Ghost,
+                HorizontalAlignment = HorizontalAlignment.Right,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(0, 0, 8, 0),
+            };
+            System.Windows.Automation.AutomationProperties.SetName(delete, "删除规则 " + rule.Value);
+            var captured = rule;
+            delete.Click += (_, _) =>
+            {
+                _settings.LayoutRules.Remove(captured);
+                _store.SaveSoon();
+                RefreshFromSettings();
+            };
+            row.Children.Add(label);
+            row.Children.Add(delete);
+            page.Children.Add(row);
+        }
+
+        if (_settings.Layouts.Count == 0)
+        {
+            var empty = Ui.Label("先在上面保存一套布局，再添加规则。", 10, Palette.Tertiary);
+            empty.Margin = new Thickness(2, 0, 0, 6);
+            page.Children.Add(empty);
+            return;
+        }
+
+        string chosenLayout = _settings.Layouts[0].Name;
+        int triggerIndex = 0;
+        var valueBox = new TextBox
+        {
+            Height = 34,
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(12, 0, 8, 0),
+            FontSize = 11.5,
+            FontFamily = Ui.TextFont,
+            Foreground = Palette.Primary,
+            CaretBrush = Palette.Accent,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(valueBox, "规则匹配值");
+
+        var form = new StackPanel { Margin = new Thickness(0, 2, 0, 4) };
+        var layoutRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
+        var layoutButton = new GlassButton { Text = "布局：" + chosenLayout, Height = 30, Pad = 12, TextSize = 11 };
+        layoutButton.Click += (_, _) =>
+        {
+            int index = _settings.Layouts.FindIndex(p => p.Name == chosenLayout);
+            chosenLayout = _settings.Layouts[(index + 1) % _settings.Layouts.Count].Name;
+            layoutButton.Text = "布局：" + chosenLayout;
+        };
+        layoutRow.Children.Add(layoutButton);
+
+        var triggerSeg = new GlassSegmented
+        {
+            Items = new[] { "前台程序", "时间段", "电源" },
+            SelectedIndex = 0,
+            Height = 30,
+            Width = 240,
+            TextSize = 11,
+            Margin = new Thickness(8, 0, 0, 0),
+        };
+        triggerSeg.SelectionChanged += (_, _) => triggerIndex = triggerSeg.SelectedIndex;
+        layoutRow.Children.Add(triggerSeg);
+        form.Children.Add(layoutRow);
+
+        var valueRow = new Grid { Height = 34, Margin = new Thickness(0, 0, 0, 8) };
+        valueRow.Children.Add(new GlassSurface { CornerRadius = 17 });
+        valueRow.Children.Add(valueBox);
+        var add = new GlassButton
+        {
+            Text = "添加规则",
+            Height = 30,
+            Pad = 12,
+            TextSize = 11,
+            Variant = GlassButtonVariant.Ghost,
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Center,
+            Margin = new Thickness(0, 0, 4, 0),
+        };
+        add.Click += (_, _) =>
+        {
+            string value = valueBox.Text.Trim();
+            if (value.Length == 0) return;
+            string trigger = triggerIndex switch { 1 => "Time", 2 => "Power", _ => "Foreground" };
+            if (trigger == "Time" && !value.Contains('-')) return;
+            _settings.LayoutRules.Add(new AutoLayoutRule { Layout = chosenLayout, Trigger = trigger, Value = value });
+            _store.SaveSoon();
+            RefreshFromSettings();
+        };
+        valueRow.Children.Add(add);
+        form.Children.Add(valueRow);
+        var hint = Ui.Label("前台：程序名（如 chrome.exe）；时间段：09:00-18:00；电源：battery 或 ac。", 9.5, Palette.Tertiary);
+        hint.TextWrapping = TextWrapping.Wrap;
+        form.Children.Add(hint);
+        page.Children.Add(form);
     }
 
     private StackPanel BuildLookPage()
@@ -514,6 +647,22 @@ public sealed class ControlCenterWindow : Window
             _manager.ApplyAppearance();
         }));
 
+        page.Children.Add(_ui.Slider("noise", "磨砂噪点", 0, 1, _settings.GlassNoise, v => v.ToString("0.00"), v =>
+        {
+            _settings.GlassNoise = v;
+            _manager.ApplyAppearance();
+        }));
+        page.Children.Add(_ui.Slider("vignette", "边角暗角", 0, 1, _settings.GlassVignette, v => v.ToString("0.00"), v =>
+        {
+            _settings.GlassVignette = v;
+            _manager.ApplyAppearance();
+        }));
+        page.Children.Add(_ui.Slider("gradient", "顶部渐变", 0, 1, _settings.GlassGradient, v => v.ToString("0.00"), v =>
+        {
+            _settings.GlassGradient = v;
+            _manager.ApplyAppearance();
+        }));
+
         var tintTitle = Ui.Label("染色", 13, Palette.Primary, FontWeights.SemiBold);
         tintTitle.Margin = new Thickness(0, 14, 0, 6);
         page.Children.Add(tintTitle);
@@ -549,6 +698,16 @@ public sealed class ControlCenterWindow : Window
                 _manager.ApplyAppearance();
             }));
 
+        page.Children.Add(_ui.Toggle("主题取色生成强调色", "从卡片背后取主色，给进度条、选中态、滑块上色。",
+            _settings.AccentFromWallpaper, value =>
+            {
+                _settings.AccentFromWallpaper = value;
+                _manager.ApplyAppearance();
+            }));
+
+        page.Children.Add(_ui.Toggle("界面动画", "卡片入场淡入上移、折叠高度过渡；关闭后全部瞬切。",
+            _settings.Animations, value => _settings.Animations = value));
+
         page.Children.Add(_ui.Toggle("动态壁纸自适应", "背后画面持续变化时自动降帧、去掉色散，静止后恢复，避免视频壁纸把 CPU 吃满。",
             _settings.AdaptiveGlass, value =>
             {
@@ -556,6 +715,7 @@ public sealed class ControlCenterWindow : Window
                 _manager.ApplyAll();
             }));
 
+        BuildOfficialPresets(page);
         BuildPresetSection(page);
 
         var note = Ui.Label("色散只在模糊低于 0.25 时可见；模糊越高，边沿的彩色错位越少。", 10, Palette.Tertiary);
@@ -618,6 +778,69 @@ public sealed class ControlCenterWindow : Window
         _ui.SetSlider("edge", material.Edge);
         _ui.SetSlider("highlight", material.Highlight);
         _ui.SetSlider("dispersion", material.Dispersion);
+    }
+
+    /// <summary>官方材质配方：一点就套用，和用户自己存的预设一样进预设列表。</summary>
+    private void BuildOfficialPresets(StackPanel page)
+    {
+        var title = Ui.Label("官方预设", 13, Palette.Primary, FontWeights.SemiBold);
+        title.Margin = new Thickness(0, 20, 0, 2);
+        page.Children.Add(title);
+        var hint = Ui.Label("几个调好的配方，点一下套用并加入「我的材质预设」。", 10, Palette.Tertiary);
+        hint.Margin = new Thickness(0, 0, 0, 8);
+        hint.TextWrapping = TextWrapping.Wrap;
+        page.Children.Add(hint);
+
+        var official = new (string Name, double Blur, double Refraction, double Edge, double Highlight, double Dispersion, string Tint)[]
+        {
+            ("极光", 0.35, 30, 24, 0.85, 0.25, "Cool"),
+            ("雾面", 0.90, 18, 16, 0.35, 0.05, "Neutral"),
+            ("冰蓝", 0.20, 34, 26, 0.90, 0.35, "Cool"),
+            ("暖阳", 0.45, 24, 20, 0.70, 0.20, "Warm"),
+            ("黑曜", 0.55, 16, 18, 0.35, 0.20, "Neutral"),
+            ("厚玻璃", 0.15, 48, 34, 0.85, 0.40, "Neutral"),
+        };
+
+        var wrap = new WrapPanel();
+        foreach (var item in official)
+        {
+            var preset = new MaterialPreset
+            {
+                Name = "官方 · " + item.Name,
+                Blur = item.Blur,
+                Refraction = item.Refraction,
+                Edge = item.Edge,
+                Highlight = item.Highlight,
+                Dispersion = item.Dispersion,
+                Transparency = 0.95,
+                Tint = item.Tint,
+            };
+            var button = new GlassButton
+            {
+                Text = item.Name,
+                Height = 30,
+                Pad = 12,
+                TextSize = 11,
+                Margin = new Thickness(0, 0, 8, 8),
+                Variant = _settings.ActivePreset == preset.Name ? GlassButtonVariant.Primary : GlassButtonVariant.Default,
+            };
+            button.Click += (_, _) =>
+            {
+                PresetCodec.Apply(preset, _settings);
+                _settings.ActivePreset = preset.Name;
+                _settings.Presets.RemoveAll(p => string.Equals(p.Name, preset.Name, StringComparison.OrdinalIgnoreCase));
+                _settings.Presets.Insert(0, preset);
+                if (_settings.Presets.Count > 24) _settings.Presets.RemoveRange(24, _settings.Presets.Count - 24);
+                _store.SaveSoon();
+                _manager.ApplyAppearance();
+                SyncSliders();
+                UpdateStyleSelection();
+                RefreshFromSettings();
+                UpdateStatus("已应用官方预设：" + item.Name);
+            };
+            wrap.Children.Add(button);
+        }
+        page.Children.Add(wrap);
     }
 
     private void BuildPresetSection(StackPanel page)
@@ -848,6 +1071,8 @@ public sealed class ControlCenterWindow : Window
     {
         var page = NewPage("维护", "渲染后端、更新与配置都在这里。改动即时写入本地配置。");
 
+        BuildPerformanceSection(page);
+
         var gpuTitle = Ui.Label("渲染后端", 13, Palette.Primary, FontWeights.SemiBold);
         gpuTitle.Margin = new Thickness(0, 0, 0, 2);
         page.Children.Add(gpuTitle);
@@ -951,6 +1176,65 @@ public sealed class ControlCenterWindow : Window
         return page;
     }
 
+    /// <summary>性能与稳定性：运行状态、省电策略、诊断包。</summary>
+    private void BuildPerformanceSection(StackPanel page)
+    {
+        var title = Ui.Label("运行状态", 13, Palette.Primary, FontWeights.SemiBold);
+        title.Margin = new Thickness(0, 0, 0, 2);
+        page.Children.Add(title);
+
+        var process = Process.GetCurrentProcess();
+        double memory = process.WorkingSet64 / 1024.0 / 1024.0;
+        var uptime = DateTime.Now - process.StartTime;
+        int visibleCards = 0;
+        foreach (var window in _manager.Windows.Values)
+            if (window.IsVisible) visibleCards++;
+
+        var stats = Ui.Label(
+            $"内存 {memory:0} MB · 句柄 {process.HandleCount} · 线程 {process.Threads.Count} · 已运行 {(int)uptime.TotalHours:00}:{uptime.Minutes:00} · 可见卡片 {visibleCards}",
+            10, Palette.Tertiary);
+        stats.TextWrapping = TextWrapping.Wrap;
+        stats.Margin = new Thickness(0, 0, 0, 4);
+        page.Children.Add(stats);
+
+        Services.PowerDirector.Refresh(force: true);
+        var power = Ui.Label($"智能帧率：{Services.PowerDirector.Reason}（×{Services.PowerDirector.Factor:0.0}）", 10, Palette.Tertiary);
+        power.TextWrapping = TextWrapping.Wrap;
+        power.Margin = new Thickness(0, 0, 0, 8);
+        page.Children.Add(power);
+
+        page.Children.Add(_ui!.Toggle("遮挡时暂停抓屏", "卡片完全被其他窗口盖住、或不在当前虚拟桌面时停掉抓屏，露出来再恢复。",
+            _settings.OcclusionPause, value => _settings.OcclusionPause = value));
+        page.Children.Add(_ui.Toggle("智能帧率", "远程桌面 / 电池供电 / 正在开视频会议时自动降低刷新，结束后恢复。",
+            _settings.SmartFrameRate, value =>
+            {
+                _settings.SmartFrameRate = value;
+                _manager.ApplyAll();
+            }));
+        page.Children.Add(_ui.Toggle("抓屏失败自动重试", "抓屏暂时失败（锁屏、切换显示器）时按 2→4→8…60 秒退避重试，成功后恢复玻璃。",
+            _settings.AutoRetryCapture, value => _settings.AutoRetryCapture = value));
+
+        page.Children.Add(_ui.Buttons(("刷新状态", () => RefreshFromSettings()),
+            ("导出诊断包", () =>
+            {
+                try
+                {
+                    var path = Services.DiagnosticsPack.Create(Services.DiagnosticsPack.DefaultPath(), _settings);
+                    Process.Start(new ProcessStartInfo("explorer.exe", "/select,\"" + path + "\"") { UseShellExecute = true });
+                    UpdateStatus("诊断包已生成：" + path);
+                }
+                catch (Exception ex)
+                {
+                    UpdateStatus("诊断包生成失败：" + ex.Message);
+                }
+            })));
+
+        var diagnosticsNote = Ui.Label("诊断包含环境信息、脱敏后的设置与错误日志末尾，不含便签/待办/剪贴板正文。", 9.5, Palette.Tertiary);
+        diagnosticsNote.TextWrapping = TextWrapping.Wrap;
+        diagnosticsNote.Margin = new Thickness(0, 6, 0, 0);
+        page.Children.Add(diagnosticsNote);
+    }
+
     private async Task SilentUpdateCheckAsync()
     {
         var latest = await _updateService.GetLatestAsync();
@@ -1045,6 +1329,7 @@ public sealed class ControlCenterWindow : Window
     {
         _chrome.Glass.Material = GlassLook.Create(_settings);
         _chrome.SetCornerRadius(_settings.CornerRadius);
+        _chrome.ApplyEffects();
         UpdateStatus();
     }
 

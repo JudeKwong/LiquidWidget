@@ -264,6 +264,14 @@ public sealed class GlassMenuWindow : Window
             chevron.Margin = new Thickness(0, 0, 1, 1);
             grid.Children.Add(chevron);
         }
+        else if (item.IsChecked)
+        {
+            var check = Ui.Label("✓", 12, _chrome.Ink.Accent);
+            check.HorizontalAlignment = HorizontalAlignment.Right;
+            check.VerticalAlignment = VerticalAlignment.Center;
+            check.Margin = new Thickness(0, 0, 2, 0);
+            grid.Children.Add(check);
+        }
 
         border.Child = grid;
         System.Windows.Automation.AutomationProperties.SetName(border, item.Text);

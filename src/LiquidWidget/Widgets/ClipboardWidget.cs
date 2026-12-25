@@ -141,6 +141,20 @@ public sealed class ClipboardWidget : WidgetWindow
     {
         try
         {
+            if (Clipboard.ContainsFileDropList())
+            {
+                var files = Clipboard.GetFileDropList();
+                if (files.Count > 0)
+                {
+                    string joined = string.Join("\n", files.Cast<string>());
+                    string fileSignature = "f:" + joined;
+                    if (fileSignature == _lastSignature) return;
+                    _lastSignature = fileSignature;
+                    Add(new ClipItem { Text = joined, Kind = "files", At = Now() });
+                    return;
+                }
+            }
+
             if (Clipboard.ContainsText())
             {
                 string text = Clipboard.GetText();
@@ -252,7 +266,11 @@ public sealed class ClipboardWidget : WidgetWindow
         }
         else
         {
-            var label = Ui.Label(item.Text.Replace("\r", " ").Replace("\n", " "), 10.5, Palette.Secondary);
+            string display = item.Kind == "files"
+                ? "📁 " + item.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).Length + " 个文件 · " +
+                  System.IO.Path.GetFileName(item.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault() ?? "")
+                : item.Text.Replace("\r", " ").Replace("\n", " ");
+            var label = Ui.Label(display, 10.5, Palette.Secondary);
             label.Margin = new Thickness(10, 0, item.Pinned ? 30 : 8, 0);
             label.VerticalAlignment = VerticalAlignment.Center;
             row.Children.Add(label);
@@ -278,6 +296,12 @@ public sealed class ClipboardWidget : WidgetWindow
         row.MouseLeftButtonUp += (_, e) =>
         {
             Copy(item);
+            e.Handled = true;
+        };
+        row.MouseLeftButtonDown += (_, e) =>
+        {
+            if (e.ClickCount != 2) return;
+            ClipPreviewWindow.ShowItem(Settings, item.Kind, item.Text, item.Image);
             e.Handled = true;
         };
 
@@ -312,11 +336,19 @@ public sealed class ClipboardWidget : WidgetWindow
                 var source = Decode(item.Image);
                 if (source is not null) Clipboard.SetImage(source);
             }
+            else if (item.Kind == "files")
+            {
+                var collection = new System.Collections.Specialized.StringCollection();
+                foreach (var file in item.Text.Split('\n', StringSplitOptions.RemoveEmptyEntries)) collection.Add(file);
+                Clipboard.SetFileDropList(collection);
+            }
             else
             {
                 Clipboard.SetText(item.Text);
             }
-            _lastSignature = item.Kind == "image" ? "i:" + Decode(item.Image)?.PixelWidth : "t:" + item.Text;
+            _lastSignature = item.Kind == "image"
+                ? "i:" + Decode(item.Image)?.PixelWidth
+                : item.Kind == "files" ? "f:" + item.Text : "t:" + item.Text;
             _flash = "已复制";
         }
         catch
@@ -407,7 +439,7 @@ public sealed class ClipboardWidget : WidgetWindow
                 Persist();
                 Rebuild();
             })));
-        page.Children.Add(ui.Note("右键一条记录可以固定或删除；图片按 96px 缩略图保存，超过 160KB 的会跳过。"));
+        page.Children.Add(ui.Note("右键固定/删除，双击看全文或大图；文件条目只记路径，图片按 96px 缩略图保存（超过 160KB 跳过）。"));
     }
 
     public override void Shutdown()
