@@ -4,12 +4,12 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>Liquid Widget · 把桌面做成一块液态玻璃</title>
-  <meta name="description" content="Liquid Widget 是 Windows 桌面小组件：十一张常驻桌面的液态玻璃卡片，真实抓屏折射、自适应墨色、弹簧手感。开源、免费、可离线运行。">
+  <meta name="description" content="Liquid Widget 是 Windows 桌面小组件：二十五张常驻桌面的液态玻璃卡片，真实抓屏折射、自适应墨色、弹簧手感；布局方案、玻璃右键菜单与硬件加速。开源、免费、可离线运行。">
   <link rel="canonical" href="https://liquidwidget.judekwong.com/">
   <meta name="theme-color" content="#070b12">
   <meta property="og:type" content="website">
   <meta property="og:title" content="Liquid Widget · 把桌面做成一块液态玻璃">
-  <meta property="og:description" content="十一张 Windows 桌面玻璃卡片：时钟、系统监控、天气、便签、日历、番茄钟、快捷启动、媒体、音量、待办、剪贴板。">
+  <meta property="og:description" content="二十五张 Windows 桌面玻璃卡片：时钟、系统监控、天气、便签、日历、番茄钟、快捷启动、媒体、音量、待办、剪贴板、世界时钟、电池、热榜、汇率行情、网络延迟、计时器、专注统计、倒数日、习惯打卡、下载进度、截图、会议、快捷开关、通知未读。">
   <meta property="og:url" content="https://liquidwidget.judekwong.com/">
   <meta property="og:image" content="https://liquidwidget.judekwong.com/assets/icon-256.png">
   <link rel="icon" href="assets/favicon.ico" sizes="any">
@@ -37,6 +37,19 @@
   <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3.2l7 2.8v5.4c0 4.4-2.9 7.5-7 9.4-4.1-1.9-7-5-7-9.4V6z"/><path d="M8.8 12l2.2 2.2 4.2-4.6"/></symbol>
   <symbol id="i-feather" viewBox="0 0 24 24"><path d="M20 4.4c-6.6.4-10.8 3.6-12.6 9.4L4 20l6.2-3.4c5.8-1.8 9-6 9.8-12.2z"/><path d="M6.8 17.2L15 9"/></symbol>
   <symbol id="i-layers" viewBox="0 0 24 24"><path d="M12 3.6l9 5-9 5-9-5z"/><path d="M3 13l9 5 9-5M3 17.4l9 5 9-5" opacity=".55"/></symbol>
+  <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.4"/><path d="M3.8 12h16.4M12 3.6c-4 4.6-4 12.2 0 16.8M12 3.6c4 4.6 4 12.2 0 16.8"/></symbol>
+  <symbol id="i-battery" viewBox="0 0 24 24"><rect x="3.6" y="7" width="15" height="10" rx="2"/><path d="M20.4 10.4v3.2"/><rect x="5.6" y="9" width="8" height="6" rx="1" class="fill"/></symbol>
+  <symbol id="i-feed" viewBox="0 0 24 24"><path d="M5 6h14M5 12h10M5 18h7"/><circle cx="18" cy="18" r="1.6" class="fill"/></symbol>
+  <symbol id="i-coin" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.2"/><path d="M12 7.2v9.6M14.6 9.4c-.6-1.2-4.6-1.6-5 .2-.3 1.4 1 1.8 2.4 2.2 1.4.4 2.8.9 2.6 2.3-.3 1.6-4.3 1.8-5.2.2"/></symbol>
+  <symbol id="i-wifi" viewBox="0 0 24 24"><path d="M3.4 9.4a13 13 0 0 1 17.2 0M6.6 13a8.4 8.4 0 0 1 10.8 0M9.6 16.4a4.2 4.2 0 0 1 4.8 0"/><circle cx="12" cy="19.6" r="1.2" class="fill"/></symbol>
+  <symbol id="i-chart" viewBox="0 0 24 24"><path d="M4.4 19.2h15.2M6.6 19.2v-5.8M10.6 19.2V9.2M14.6 19.2v-7.6M18.2 19.2V6.4"/></symbol>
+  <symbol id="i-hourglass" viewBox="0 0 24 24"><path d="M6.4 4.2h11.2M6.4 19.8h11.2M7.6 4.2c0 4.8 2.6 6.4 4.4 7.8 1.8 1.4 4.4 3 4.4 7.8M16.4 4.2c0 4.8-2.6 6.4-4.4 7.8-1.8 1.4-4.4 3-4.4 7.8"/></symbol>
+  <symbol id="i-repeat" viewBox="0 0 24 24"><path d="M17.4 3.8l3 3-3 3M20.4 6.8H8.4a4.8 4.8 0 0 0-4.8 4.8M6.6 20.2l-3-3 3-3M3.6 17.2h12a4.8 4.8 0 0 0 4.8-4.8"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3.6v11.6M7.4 10.8 12 15.4l4.6-4.6M4.4 19.6h15.2"/></symbol>
+  <symbol id="i-camera" viewBox="0 0 24 24"><path d="M4 8a1.8 1.8 0 0 1 1.8-1.8H8L9.6 4h4.8L16 6.2h2.2A1.8 1.8 0 0 1 20 8v9a1.8 1.8 0 0 1-1.8 1.8H5.8A1.8 1.8 0 0 1 4 17z"/><circle cx="12" cy="12.2" r="3.4"/></symbol>
+  <symbol id="i-users" viewBox="0 0 24 24"><circle cx="9" cy="8" r="3"/><path d="M3.6 19.2c0-3.4 2.4-5 5.4-5s5.4 1.6 5.4 5M15.4 5a2.8 2.8 0 0 1 0 5.4M17 14.4c2.2.3 3.6 1.8 3.6 4.8"/></symbol>
+  <symbol id="i-toggle" viewBox="0 0 24 24"><rect x="3.6" y="7.4" width="16.8" height="9.2" rx="4.6"/><circle cx="16.4" cy="12" r="2.6" class="fill"/></symbol>
+  <symbol id="i-bell" viewBox="0 0 24 24"><path d="M6.4 16.6v-5.8a5.6 5.6 0 0 1 11.2 0v5.8l1.8 2H4.6zM10.2 20.6a2.2 2.2 0 0 0 3.6 0"/></symbol>
 </svg>
 
 <header class="nav-shell">
@@ -59,9 +72,9 @@
 <main id="main">
   <section class="hero" id="top">
     <div class="hero-copy">
-      <p class="eyebrow"><span class="pulse-dot" aria-hidden="true"></span>Windows 桌面小组件 · v<span data-version>1.0.2</span></p>
+      <p class="eyebrow"><span class="pulse-dot" aria-hidden="true"></span>Windows 桌面小组件 · v<span data-version>1.0.4</span></p>
       <h1>把桌面，做成<br><em>一块液态玻璃</em></h1>
-      <p class="lede">十一张常驻桌面的玻璃卡片。窗口最底层抓取它背后的真实桌面，做折射、色散与边沿高光——拖动卡片时，壁纸和后面的窗口会真的在玻璃边沿弯折。</p>
+      <p class="lede">二十五张常驻桌面的玻璃卡片。窗口最底层抓取它背后的真实桌面，做折射、色散与边沿高光——拖动卡片时，壁纸和后面的窗口会真的在玻璃边沿弯折。布局方案、吸附参考线、卡片分组、玻璃右键菜单与硬件加速，一并在这一版里。</p>
       <div class="cta-row">
         <a class="qg-btn cta-primary" href="#download">
           <svg class="btn-icon" aria-hidden="true"><use href="#i-shield"></use></svg>
@@ -71,7 +84,7 @@
       </div>
       <ul class="hero-meta">
         <li>Windows 10 2004+</li>
-        <li>11 种卡片</li>
+        <li>25 种卡片</li>
         <li>MIT 开源</li>
         <li>无需 .NET</li>
       </ul>
@@ -102,24 +115,54 @@
   <section class="section" id="features">
     <div class="section-head">
       <p class="kicker">FEATURES</p>
-      <h2>十一张卡片，各管一件事</h2>
-      <p class="section-lede">默认打开五张，其余的按需要从控制中心加进来；位置、大小与开关都会记住。</p>
+      <h2>二十五张卡片，各管一件事</h2>
+      <p class="section-lede">默认打开五张，其余在控制中心开启；某张卡的专属选项在卡片上右键 →「设置…」。位置、尺寸、分组与布局方案都会记住。</p>
     </div>
     <div class="feature-grid">
-      <article class="feature"><svg class="fi"><use href="#i-clock"></use></svg><h3>时钟</h3><p>大号时间、日期星期、今日进度。</p></article>
-      <article class="feature"><svg class="fi"><use href="#i-gauge"></use></svg><h3>系统监控</h3><p>CPU、内存、磁盘、网络曲线与开机时长。</p></article>
-      <article class="feature"><svg class="fi"><use href="#i-cloud"></use></svg><h3>天气</h3><p>温度、体感、AQI、降水、UV 与四小时预报。</p></article>
-      <article class="feature"><svg class="fi"><use href="#i-note"></use></svg><h3>便签</h3><p>随手写，自动保存到本地。</p></article>
-      <article class="feature"><svg class="fi"><use href="#i-calendar"></use></svg><h3>日历</h3><p>月历网格、今天高亮、翻月。</p></article>
-      <article class="feature"><svg class="fi"><use href="#i-timer"></use></svg><h3>番茄钟</h3><p>圆环倒计时，自定义时长，结束提示。</p></article>
-      <article class="feature"><svg class="fi"><use href="#i-launch"></use></svg><h3>快捷启动</h3><p>3×2 个程序格子，支持拖拽添加。</p></article>
-      <article class="feature"><svg class="fi"><use href="#i-music"></use></svg><h3>媒体</h3><p>读取系统媒体会话：封面、进度、播放控制。</p></article>
-      <article class="feature"><svg class="fi"><use href="#i-volume"></use></svg><h3>音量</h3><p>系统主音量与静音，外部改动自动同步。</p></article>
-      <article class="feature"><svg class="fi"><use href="#i-check"></use></svg><h3>待办</h3><p>添加、勾选、删除，完成计数。</p></article>
-      <article class="feature"><svg class="fi"><use href="#i-clipboard"></use></svg><h3>剪贴板</h3><p>最近复制的文字，点击回写，仅内存保存。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-clock"></use></svg><h3>时钟</h3><p>大号时间（可开秒）、日期星期、今日进度。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-gauge"></use></svg><h3>系统监控</h3><p>CPU、内存、磁盘、网络曲线、每核占用、占用最高的进程与 GPU / 温度。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-cloud"></use></svg><h3>天气</h3><p>温度、体感、逐小时与降水、日出日落、AQI、多城市与网络定位。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-note"></use></svg><h3>便签</h3><p>最多 8 个页签、搜索、Markdown 预览、固定与导出。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-calendar"></use></svg><h3>日历</h3><p>月历、农历、事件圆点、多个 ICS 来源与会前提醒。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-timer"></use></svg><h3>番茄钟</h3><p>自定义时长、任务名、白噪音、跨重启继续与本周统计。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-launch"></use></svg><h3>快捷启动</h3><p>3×2 分页格子、搜索、最近使用优先、开始菜单批量导入。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-music"></use></svg><h3>媒体</h3><p>系统媒体会话的封面、进度与控制；多会话、循环与歌词。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-volume"></use></svg><h3>音量</h3><p>系统主音量、按应用音量并记住、点右上角切换输出设备。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-check"></use></svg><h3>待办</h3><p>优先级、截止、重复、子任务、提醒、归档与网盘同步文件。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-clipboard"></use></svg><h3>剪贴板</h3><p>文字 / 图片 / 文件条目，固定、搜索、可持久化，双击看全文。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-globe"></use></svg><h3>世界时钟</h3><p>最多四地对照，算出共同工作时间窗口。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-battery"></use></svg><h3>电池</h3><p>电量、供电与充电状态、剩余时间。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-feed"></use></svg><h3>热榜</h3><p>Hacker News、V2EX、GitHub 新库或自定义 RSS。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-coin"></use></svg><h3>汇率行情</h3><p>ECB 汇率、自定义加密货币与价格提醒。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-wifi"></use></svg><h3>网络延迟</h3><p>ICMP 延迟曲线与超时统计。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-timer"></use></svg><h3>计时器</h3><p>最多六路倒计时并行，各自开始 / 暂停 / 删除。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-chart"></use></svg><h3>专注统计</h3><p>今日 / 本周专注时长、番茄数与最近七天柱状图。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-hourglass"></use></svg><h3>倒数日</h3><p>重要日子的倒数或已过天数，最多 8 个。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-repeat"></use></svg><h3>习惯打卡</h3><p>连续天数、最近七天圆点、今日打卡。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-download"></use></svg><h3>下载进度</h3><p>扫描下载目录里未完成扩展名的文件与大小。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-camera"></use></svg><h3>截图</h3><p>主屏截图到剪贴板，可延时、可另存 PNG。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-users"></use></svg><h3>会议</h3><p>Outlook / Teams 发布的 ICS 链接，下一场会倒计时。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-toggle"></use></svg><h3>快捷开关</h3><p>Wi-Fi / 蓝牙无线电开关，不弹系统面板。</p></article>
+      <article class="feature"><svg class="fi"><use href="#i-bell"></use></svg><h3>通知未读</h3><p>操作中心里的 Toast 数量（需系统授权）。</p></article>
     </div>
   </section>
 
+
+  <section class="section" id="whats-new">
+    <div class="section-head">
+      <p class="kicker">WHAT'S NEW · 1.0.4</p>
+      <h2>这一版，桌面更像一块玻璃</h2>
+      <p class="section-lede">除了 14 张新卡片，1.0.4 把力气放在玻璃、布局和性能上。</p>
+    </div>
+    <div class="feature-grid">
+      <article class="feature"><h3>玻璃右键菜单</h3><p>卡片、待办、输入框、系统托盘统一为自绘的圆角玻璃菜单——真抓屏折射、点开即玻璃，支持子菜单与勾选态。</p></article>
+      <article class="feature"><h3>桌面布局</h3><p>拖动吸附与对齐参考线、S/M/L 尺寸与自由高度、布局方案、按前台程序 / 时间段 / 电源自动切换、卡片分组与贴边侧栏。</p></article>
+      <article class="feature"><h3>性能</h3><p>被遮挡即停抓屏、远程 / 电池 / 会议时智能降帧、抓屏失败退避重试、一键诊断包、运行状态面板；硬件加速默认开启可关闭。</p></article>
+      <article class="feature"><h3>玻璃材质</h3><p>壁纸取色、6 个官方预设与自定义预设分享、磨砂噪点 / 暗角 / 顶部渐变、主题取色强调色、入场与折叠动画。</p></article>
+      <article class="feature"><h3>卡片设置</h3><p>每张卡片右键 →「设置…」弹出自己的玻璃设置窗口；控制中心只保留全局页，不再混入单卡选项。</p></article>
+      <article class="feature"><h3>隐私与离线</h3><p>剪贴板 / 便签 / 待办只写本机；诊断包脱敏后导出；除天气、热榜、汇率与歌词外都可离线使用。</p></article>
+    </div>
+  </section>
 
   <section class="section download" id="download">
     <div class="dl-panel">
@@ -135,10 +178,10 @@
           <a class="qg-btn dl-ghost" id="dlX64" href="https://github.com/JudeKwong/LiquidWidget/releases">x64 便携版</a>
           <a class="qg-btn dl-ghost" id="dlArm" href="https://github.com/JudeKwong/LiquidWidget/releases">arm64 便携版</a>
         </div>
-        <p class="dl-meta">最新版本 <b data-version>1.0.2</b> · 当前用户安装、无需管理员权限 · 未签名，SmartScreen 可能提示</p>
+        <p class="dl-meta">最新版本 <b data-version>1.0.4</b> · 当前用户安装、无需管理员权限 · 未签名，SmartScreen 可能提示</p>
       </div>
       <div class="dl-side">
-        <div class="dl-stat"><b>11</b><span>种小组件</span></div>
+        <div class="dl-stat"><b>25</b><span>种小组件</span></div>
         <div class="dl-stat"><b>3</b><span>套玻璃搭配</span></div>
         <div class="dl-stat"><b>MIT</b><span>开源许可</span></div>
       </div>
@@ -158,7 +201,7 @@
       <a href="https://github.com/JudeKwong/LiquidWidget/blob/main/LICENSE" target="_blank" rel="noopener">MIT 许可</a>
       <a href="https://github.com/JudeKwong/LiquidWidget/blob/main/THIRD-PARTY-NOTICES.md" target="_blank" rel="noopener">第三方声明</a>
     </nav>
-    <p class="footer-note">液态玻璃材质来自 LiquidGlass（MIT）；天气数据由 Open-Meteo 提供。本页与 Apple 无关。</p>
+    <p class="footer-note">液态玻璃材质来自 LiquidGlass（MIT）；天气数据 Open-Meteo；热榜 Hacker News / V2EX / GitHub；汇率 Frankfurter；加密行情 CoinGecko；歌词 lyrics.ovh。本页与 Apple 无关。</p>
   </div>
 </footer>
 

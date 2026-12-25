@@ -73,7 +73,7 @@ npx wrangler deploy      # 同时维护两个 Worker 自定义域名
 
 | 文件 | 用途 |
 | --- | --- |
-| `index.html` | 首页（导航 / 首屏 / 11 个功能 / 下载） |
+| `index.html` | 首页（导航 / 首屏 / 25 个功能 / 1.0.4 更新亮点 / 下载） |
 | `styles.css` | 版式、玻璃卡片、响应式 |
 | `app.js` | 背景 canvas、玻璃组件挂载、最新版本号 |
 | `glass/` | Qyin Liquid Glass 2.0.0（MIT，保留文件头） |
