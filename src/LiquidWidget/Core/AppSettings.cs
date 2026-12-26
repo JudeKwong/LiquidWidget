@@ -105,7 +105,7 @@ public sealed class WeatherSnapshot
 /// 全部用户设置。存在 %AppData%\Liquid Widget\settings.json，
 /// 属于个人数据，不进发布目录。
 /// </summary>
-public sealed class AppSettings
+public sealed partial class AppSettings
 {
     public int Schema { get; set; } = 2;
     public string Version { get; set; } = Program.VersionText;

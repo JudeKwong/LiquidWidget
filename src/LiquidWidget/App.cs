@@ -22,6 +22,7 @@ internal sealed class App : Application
     public static void RequestExit()
     {
         Exiting = true;
+        if (Current is App app) app.CloseDockWindows();
         Current?.Shutdown();
     }
 
@@ -32,6 +33,10 @@ internal sealed class App : Application
     private Thread? _listener;
     private EventWaitHandle? _showSignal;
     private HotKey? _hotkey;
+    private WinIslands.Services.SettingsService? _dockSettings;
+    private WinIslands.Services.ThemeService? _dockTheme;
+    private WinIslands.UI.DockWindow? _dockWindow;
+    private WinIslands.UI.MenuBarWindow? _menuBarWindow;
 
     public App(string[] args)
     {
@@ -62,9 +67,13 @@ internal sealed class App : Application
         if (string.IsNullOrWhiteSpace(settings.City)) settings.City = "北京";
         GlassMenuWindow.Settings = settings;
         GlassTextMenu.Install();
+        _dockSettings = new WinIslands.Services.SettingsService(_store);
+        _dockTheme = new WinIslands.Services.ThemeService();
+        _store.Saved += OnStoreSaved;
         _manager = new WidgetManager(settings, _store);
         _tray = new TrayIcon(_manager);
         _manager.RestoreVisible();
+        SyncDockWindows();
         ApplyHotKey(settings.HotkeyEnabled);
         SessionEnding += (_, _) => _store?.Flush();
         SubscribeSessionEvents();
@@ -83,6 +92,76 @@ internal sealed class App : Application
 
         StartDiagnosticsIfRequested();
         StartPerfIfRequested();
+    }
+
+    private void OnStoreSaved(object? sender, EventArgs e)
+    {
+        _dockTheme?.Refresh();
+        _dockSettings?.NotifyChanged();
+        SyncDockWindows();
+    }
+
+    /// <summary>Dock / 顶部菜单栏：按设置创建或关闭配套窗口（默认都关闭）。</summary>
+    private void SyncDockWindows()
+    {
+        if (_dockSettings is null || _dockTheme is null) return;
+        var s = _dockSettings.Current;
+        if (s.DockEnabled)
+        {
+            if (_dockWindow is null)
+            {
+                var w = new WinIslands.UI.DockWindow(_dockSettings, _dockTheme, () =>
+                {
+                    _manager?.ShowControlCenter();
+                    _manager?.SelectControlCenterTab(5);
+                });
+                _dockWindow = w;
+                w.Closed += (_, _) => { if (ReferenceEquals(_dockWindow, w)) _dockWindow = null; };
+                w.Show();
+            }
+        }
+        else if (_dockWindow is { } oldDock)
+        {
+            _dockWindow = null;
+            try { oldDock.Close(); } catch { }
+        }
+
+        if (s.MenuBarEnabled)
+        {
+            if (_menuBarWindow is null)
+            {
+                var actions = new WinIslands.UI.MenuBarActions
+                {
+                    OpenSettings = () => { _manager?.ShowControlCenter(); _manager?.SelectControlCenterTab(0); },
+                    OpenDockSettings = () => { _manager?.ShowControlCenter(); _manager?.SelectControlCenterTab(5); },
+                    OpenMenuBarSettings = () => { _manager?.ShowControlCenter(); _manager?.SelectControlCenterTab(6); },
+                    ToggleDockEnabled = () => _dockSettings?.Update(x => x.DockEnabled = !x.DockEnabled),
+                    ToggleMenuBarEnabled = () => _dockSettings?.Update(x => x.MenuBarEnabled = !x.MenuBarEnabled),
+                    ExitApplication = RequestExit,
+                    IsIslandVisible = () => false,
+                    GetIslandCard = null,
+                };
+                var w = new WinIslands.UI.MenuBarWindow(_dockSettings, _dockTheme, actions);
+                _menuBarWindow = w;
+                w.Closed += (_, _) => { if (ReferenceEquals(_menuBarWindow, w)) _menuBarWindow = null; };
+                w.Show();
+            }
+        }
+        else if (_menuBarWindow is { } oldBar)
+        {
+            _menuBarWindow = null;
+            try { oldBar.Close(); } catch { }
+        }
+    }
+
+    private void CloseDockWindows()
+    {
+        var dock = _dockWindow;
+        _dockWindow = null;
+        try { dock?.Close(); } catch { }
+        var bar = _menuBarWindow;
+        _menuBarWindow = null;
+        try { bar?.Close(); } catch { }
     }
 
     /// <summary>--perf：显示全部窗口，采样 6 秒后打印每个玻璃层的帧率与单帧耗时。</summary>
@@ -314,6 +393,8 @@ internal sealed class App : Application
 
     protected override void OnExit(ExitEventArgs e)
     {
+        try { _store!.Saved -= OnStoreSaved; } catch { }
+        CloseDockWindows();
         // 先让窗口收尾（便签会在这里提交未落盘的文本），再写设置。
         try { _manager?.Shutdown(); } catch { }
         try { GlassMenuWindow.Shutdown(); } catch { }

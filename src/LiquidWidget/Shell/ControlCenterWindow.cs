@@ -25,7 +25,7 @@ public sealed class ControlCenterWindow : Window
     private readonly GlassChrome _chrome;
     private readonly GlassSegmented _tabs;
     private readonly Grid _pageHost = new();
-    private readonly ScrollViewer?[] _pages = new ScrollViewer?[5];
+    private readonly ScrollViewer?[] _pages = new ScrollViewer?[7];
     private readonly TextBlock _status = new();
     private readonly List<(WidgetId Id, GlassToggle Toggle)> _widgetToggles = new();
     private readonly List<GlassCardButton> _presetCards = new();
@@ -64,7 +64,7 @@ public sealed class ControlCenterWindow : Window
 
         _tabs = new GlassSegmented
         {
-            Items = new[] { "小组件", "布局", "外观", "通用", "维护" },
+            Items = new[] { "小组件", "布局", "外观", "通用", "维护", "Dock", "菜单栏" },
             SelectedIndex = 0,
             Height = 42,
             Margin = new Thickness(0, 16, 0, 14),
@@ -195,15 +195,17 @@ public sealed class ControlCenterWindow : Window
         var look = BuildLookPage();
         var general = BuildGeneralPage();
         var maintenance = BuildMaintenancePage();
+        var dock = BuildDockPage();
+        var menuBar = BuildMenuBarPage();
 
-        for (int i = 0; i < 5; i++)
+        for (int i = 0; i < 7; i++)
         {
             var scroller = new ScrollViewer
             {
                 VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
                 HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
                 Focusable = false,
-                Content = i switch { 0 => widgets, 1 => layout, 2 => look, 3 => general, _ => maintenance },
+                Content = i switch { 0 => widgets, 1 => layout, 2 => look, 3 => general, 4 => maintenance, 5 => dock, _ => menuBar },
             };
             _pages[i] = scroller;
             _pageHost.Children.Add(scroller);
@@ -221,7 +223,7 @@ public sealed class ControlCenterWindow : Window
     }
 
     /// <summary>供自检/自动化切换页签。</summary>
-    public void SelectTab(int index) => ShowPage(Math.Clamp(index, 0, 4));
+    public void SelectTab(int index) => ShowPage(Math.Clamp(index, 0, 6));
 
     private StackPanel NewPage(string heading, string hint)
     {
@@ -238,6 +240,64 @@ public sealed class ControlCenterWindow : Window
     {
         _store.SaveSoon();
         UpdateStatus();
+    }
+
+    private StackPanel BuildDockPage()
+    {
+        var page = NewPage("Dock", "底部程序坞，默认关闭。开启后会在屏幕底部显示一条 macOS 风格的 Dock。");
+        page.Children.Add(_ui!.Toggle("启用 Dock", "默认关闭。打开后创建底部 Dock；关闭即移除。", _settings.DockEnabled, v => _settings.DockEnabled = v));
+        page.Children.Add(_ui.Toggle("自动隐藏", "鼠标碰到底边时滑出，移开后收回。", _settings.DockAutoHide, v => _settings.DockAutoHide = v));
+        page.Children.Add(_ui.Toggle("保证应用窗口不被 Dock 覆盖", "只为 Dock 胶囊实际占用的高度在底部预留工作区。", _settings.DockReserveSpace, v => _settings.DockReserveSpace = v));
+        page.Children.Add(_ui.Toggle("显示运行中的程序", "把未固定的运行中应用也显示在 Dock。", _settings.DockShowRunningApps, v => _settings.DockShowRunningApps = v));
+        page.Children.Add(_ui.Toggle("显示最近使用的应用", "最多 3 个未固定的最近应用。", _settings.DockShowRecents, v => _settings.DockShowRecents = v));
+        page.Children.Add(_ui.Toggle("显示「应用」入口", "在 Dock 上显示应用库入口。", _settings.DockShowAppsEntry, v => _settings.DockShowAppsEntry = v));
+        page.Children.Add(_ui.Toggle("显示下载文件夹入口", "在 Dock 上显示下载文件夹。", _settings.DockShowDownloads, v => _settings.DockShowDownloads = v));
+        page.Children.Add(_ui.Toggle("显示回收站入口", "在 Dock 上显示回收站，可右键清空。", _settings.DockShowTrash, v => _settings.DockShowTrash = v));
+        page.Children.Add(_ui.Toggle("显示未读徽标", "从窗口标题 (N) 解析未读数并显示在图标上。", _settings.DockBadges, v => _settings.DockBadges = v));
+        page.Children.Add(_ui.Toggle("隐藏 Windows 任务栏", "Dock 运行时隐藏任务栏；退出或关闭 Dock 时恢复。", _settings.DockHideTaskbar, v => _settings.DockHideTaskbar = v));
+
+        page.Children.Add(_ui.Section("尺寸与间距"));
+        page.Children.Add(_ui.Slider("图标大小", 32, 80, _settings.DockIconSize, v => $"{v:0} DIP", v => _settings.DockIconSize = v));
+        page.Children.Add(_ui.Slider("放大倍率", 1.0, 2.2, _settings.DockMagnification, v => $"{v:0.00}×", v => _settings.DockMagnification = v));
+        page.Children.Add(_ui.Slider("放大影响范围", 50, 240, _settings.DockMagnificationRange, v => $"{v:0} DIP", v => _settings.DockMagnificationRange = v));
+        page.Children.Add(_ui.Slider("图标间距", 0, 24, _settings.DockIconSpacing, v => $"{v:0} DIP", v => _settings.DockIconSpacing = v));
+        page.Children.Add(_ui.Slider("底边距", 0, 40, _settings.DockBottomMargin, v => $"{v:0} DIP", v => _settings.DockBottomMargin = v));
+
+        page.Children.Add(_ui.Section("应用库与排序"));
+        page.Children.Add(_ui.Buttons(
+            ("打开应用库…", () =>
+            {
+                var w = new WinIslands.UI.DockAppsWindow(
+                    new WinIslands.Services.SettingsService(_store), new WinIslands.Services.ThemeService());
+                w.Show();
+            }),
+            ("同步 Windows 任务栏固定顺序", () =>
+            {
+                var pins = WinIslands.Services.WindowsTaskbarPins.ReadPinnedApps();
+                if (pins.Count == 0) return;
+                _settings.DockPinnedApps = WinIslands.Services.WindowsTaskbarPins.MergePinnedOrder(
+                    _settings.DockPinnedApps, pins, out _, out _);
+                _store.SaveSoon();
+            })));
+        page.Children.Add(_ui.Note("只同步真正固定到 Windows 任务栏的应用（不含仅因正在运行而出现的按钮），无法解析为 exe 的商店应用会跳过。Dock 图标上悬停会显示应用名称气泡。"));
+        return page;
+    }
+
+    private StackPanel BuildMenuBarPage()
+    {
+        var page = NewPage("菜单栏", "顶部菜单栏，默认关闭、全透明。开启后显示当前应用的菜单与右侧状态面板。");
+        page.Children.Add(_ui!.Toggle("启用菜单栏", "默认关闭。打开后创建顶部 AppBar 菜单栏。", _settings.MenuBarEnabled, v => _settings.MenuBarEnabled = v));
+        page.Children.Add(_ui.Toggle("全透明", "不画底板、描边和玻璃，只保留文字；空白处点击穿透。", _settings.MenuBarTransparent, v => _settings.MenuBarTransparent = v));
+        page.Children.Add(_ui.Toggle("显示时间", "", _settings.MenuBarShowClock, v => _settings.MenuBarShowClock = v));
+        page.Children.Add(_ui.Toggle("显示日期", "", _settings.MenuBarShowDate, v => _settings.MenuBarShowDate = v));
+        page.Children.Add(_ui.Toggle("显示电量", "设备有电池时显示。", _settings.MenuBarShowBattery, v => _settings.MenuBarShowBattery = v));
+        page.Children.Add(_ui.Toggle("显示网络状态", "", _settings.MenuBarShowNetwork, v => _settings.MenuBarShowNetwork = v));
+        page.Children.Add(_ui.Section("外观"));
+        page.Children.Add(_ui.Toggle("纯色背景", "关闭全透明后生效，不使用半透明。", _settings.MenuBarSolid, v => _settings.MenuBarSolid = v));
+        page.Children.Add(_ui.Slider("菜单栏高度", 22, 40, _settings.MenuBarHeight, v => $"{v:0} DIP", v => _settings.MenuBarHeight = v));
+        page.Children.Add(_ui.Slider("背景不透明度（关闭全透明后生效）", 0.2, 1.0, _settings.MenuBarOpacity, v => $"{v:0.00}", v => _settings.MenuBarOpacity = v));
+        page.Children.Add(_ui.Note("菜单栏为灵动岛以外的新功能；右侧的后台应用 / 电池 / 网络 / 搜索 / 控制中心 / 日历都可以点击，菜单打开时悬停另一个菜单会切换过去。"));
+        return page;
     }
 
     private StackPanel BuildWidgetsPage()

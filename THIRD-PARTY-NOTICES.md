@@ -46,3 +46,10 @@ License: MIT
 
 - 应用图标与界面图标均为本项目自绘（`src/LiquidWidget/Assets/app.ico`、`Controls/IconView.cs`），
   未使用第三方图标库或素材。
+
+## 5. Dock 与顶部菜单栏（MacDock，MIT）
+
+- Dock 与顶部菜单栏的交互、布局和部分实现迁移自 MacDock（MIT），
+  许可原文见 [licenses/MacDock-LICENSE.txt](licenses/MacDock-LICENSE.txt)。
+- 本项目在此基础上做了适配：Dock / 菜单栏默认关闭，可以只预留 Dock 实际显示的高度，
+  并为菜单栏加入全透明模式和与 Liquid Widget 的设置整合。
