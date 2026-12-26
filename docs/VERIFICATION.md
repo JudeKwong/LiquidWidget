@@ -586,3 +586,13 @@ LiquidWidget.exe --diagnose out\dockmenu-page6 --slot dockpage6 --page 6
 - 本地 `releases\1.0.6\` 仅保留 x64 便携版文件夹（1 个 exe）；`build\release-1.0.6`、`build\publish-x64`、`build\publish-arm64`、MSI 与 wixpdb 暂存文件在上传核对后删除
 - 旧版目录与正在运行的旧实例未改动；没有把配置、账号、密钥或日志写入发布目录/上传
 - 工作区另有 `website/` 的并行改动（非本次引导功能与发版内容），保持未暂存、未提交，未覆盖
+
+## 官网同步 1.0.6 与首次启动引导
+
+- `website/index.html` 新增 `#first-run`「先问三件事，再开始用」版块：说明首次启动分别询问 Dock、顶部菜单栏、桌面小组件，三项默认全开、可单独取消、关闭或 Esc 暂不启用、之后可在设置中修改；含三项勾选引导窗口示意
+- 同步更新：导航加入「首次启动」、首屏文案与舞台说明、桌面外壳文案（1.0.6 正式版 / 紧凑 Dock / 六档效果 / 启动台 / 菜单栏监视天气音量与软件图标）、25 卡说明、1.0.6 更新亮点、下载区版本兜底、SEO/OG/Twitter 描述、JSON-LD `softwareVersion=1.0.6` / `featureList` 与 FAQ 条目
+- 一并纳入此前工作区已有的官网 SEO、FAQ 与 `404.html` 改进（未覆盖其内容）
+- 本地校验：HTML 重复 ID 0、缺失锚点 0、缺失 SVG 符号 0、缺失静态文件 0；JSON-LD 可解析；`node --check website/app.js` 通过；Playwright 在 1280px 与 390px 视口下 `scrollWidth == innerWidth`（无横向溢出），引导示意窗口宽 470 / 350px
+- 站点改动提交 `87c37b5`（`site: 官网同步 1.0.6 与首次启动引导`）并推送 `main`
+- Cloudflare Pages 部署：`npx wrangler pages deploy website --project-name liquid-widget --branch main` 成功（新部署 `https://203e7d6d.liquid-widget.pages.dev`）
+- 线上核对：`https://liquidwidget.judekwong.com/?v=1.0.6-check` 与 `https://liquid-widget.pages.dev/?v=1.0.6-check` 均返回 200；HTML 含「先问三件事」与 `1.0.6`，不再含「1.0.5 测试版」；线上 `styles.css` 返回 200 并含 `.onboarding-grid` 规则
