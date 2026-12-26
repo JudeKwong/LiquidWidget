@@ -14,7 +14,7 @@ using LiquidWidget.Services;
 namespace LiquidWidget.Shell;
 
 /// <summary>
-/// 控制中心：一整块液态玻璃窗口，四页分别是小组件、布局、外观、通用。
+/// 控制中心：WinIsland 式设置窗口——左侧导航、右侧标题 + 搜索 + 设置页。
 /// 这里只放全局设置——单张卡片的选项在卡片上右键「设置…」，用卡片自己的设置窗口。
 /// </summary>
 public sealed class ControlCenterWindow : Window
@@ -23,7 +23,6 @@ public sealed class ControlCenterWindow : Window
     private readonly SettingsStore _store;
     private readonly WidgetManager _manager;
     private readonly GlassChrome _chrome;
-    private readonly GlassSegmented _tabs;
     private readonly Grid _pageHost = new();
     private readonly ScrollViewer?[] _pages = new ScrollViewer?[7];
     private readonly TextBlock _status = new();
@@ -31,6 +30,13 @@ public sealed class ControlCenterWindow : Window
     private readonly List<GlassCardButton> _presetCards = new();
     private readonly List<(string Tint, GlassButton Button)> _tintButtons = new();
     private readonly List<(string Name, GlassButton Apply)> _layoutButtons = new();
+    private readonly List<(int Index, Border Pill, TextBlock Text, IconView Icon)> _navItems = new();
+    private readonly TextBlock _pageTitle = new();
+    private readonly TextBlock _pageSubtitle = new();
+    private TextBox? _searchBox;
+    private TextBlock? _searchHint;
+    private Border? _searchPanel;
+    private int _currentPage;
     private readonly UpdateService _updateService = new();
     private GlassButton? _updateButton;
     private TextBlock? _updateStatus;
@@ -45,8 +51,8 @@ public sealed class ControlCenterWindow : Window
         _store = store;
         _manager = manager;
 
-        Width = 520;
-        Height = 680;
+        Width = 800;
+        Height = 730;
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
@@ -56,37 +62,26 @@ public sealed class ControlCenterWindow : Window
         SnapsToDevicePixels = true;
         UseLayoutRounding = true;
         FontFamily = Ui.TextFont;
-        Title = "Liquid Widget 控制中心";
+        Title = "Liquid Widget 设置";
 
-        _chrome = new GlassChrome(this, settings, 30, new Thickness(26, 22, 26, 18));
+        _chrome = new GlassChrome(this, settings, 28, new Thickness(24, 14, 24, 14));
         _chrome.Glass.IdleIntervalMs = GpuInfo.Active ? 800 : 1600;
         Content = _chrome.Root;
 
-        _tabs = new GlassSegmented
-        {
-            Items = new[] { "小组件", "布局", "外观", "通用", "维护", "Dock", "菜单栏" },
-            SelectedIndex = 0,
-            Height = 42,
-            Margin = new Thickness(0, 16, 0, 14),
-        };
-        System.Windows.Automation.AutomationProperties.SetName(_tabs, "页面切换");
-        _tabs.SelectionChanged += (_, _) => ShowPage(_tabs.SelectedIndex);
-
+        // WinIsland 式设置窗口：标题栏 / 左侧导航 + 右侧内容 / 页脚导出导入。
         var root = new Grid();
-        root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
         root.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
         root.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
 
         var header = BuildHeader();
+        var body = BuildBody();
         var footer = BuildFooter();
         Grid.SetRow(header, 0);
-        Grid.SetRow(_tabs, 1);
-        Grid.SetRow(_pageHost, 2);
-        Grid.SetRow(footer, 3);
+        Grid.SetRow(body, 1);
+        Grid.SetRow(footer, 2);
         root.Children.Add(header);
-        root.Children.Add(_tabs);
-        root.Children.Add(_pageHost);
+        root.Children.Add(body);
         root.Children.Add(footer);
 
         _chrome.Content.Children.Add(root);
@@ -117,7 +112,7 @@ public sealed class ControlCenterWindow : Window
 
     private UIElement BuildHeader()
     {
-        var header = new Grid { Height = 42, Background = Brushes.Transparent };
+        var header = new Grid { Height = 50, Background = Brushes.Transparent };
         header.MouseLeftButtonDown += (_, e) =>
         {
             try { DragMove(); } catch { }
@@ -127,14 +122,24 @@ public sealed class ControlCenterWindow : Window
         var logo = new IconView
         {
             Kind = IconKind.Logo,
-            Width = 30,
-            Height = 30,
+            Width = 19,
+            Height = 19,
             Stroke = Palette.Primary,
+            HorizontalAlignment = HorizontalAlignment.Center,
             VerticalAlignment = VerticalAlignment.Center,
         };
+        var logoBox = new Border
+        {
+            Width = 30,
+            Height = 30,
+            CornerRadius = new CornerRadius(9),
+            Background = Palette.AccentSoft,
+            VerticalAlignment = VerticalAlignment.Center,
+            Child = logo,
+        };
 
-        var title = Ui.Label("Liquid Widget", 16.5, Palette.Primary, FontWeights.SemiBold);
-        var subtitle = Ui.Label("桌面小组件 · 液态玻璃", 10.5, Palette.Tertiary);
+        var title = Ui.Label("Liquid Widget", 15.5, Palette.Primary, FontWeights.SemiBold);
+        var subtitle = Ui.Label("设置", 11, Palette.Tertiary);
         subtitle.Margin = new Thickness(0, 1, 0, 0);
         var titleStack = new StackPanel { Margin = new Thickness(10, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
         titleStack.Children.Add(title);
@@ -156,10 +161,10 @@ public sealed class ControlCenterWindow : Window
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-        Grid.SetColumn(logo, 0);
+        Grid.SetColumn(logoBox, 0);
         Grid.SetColumn(titleStack, 1);
         Grid.SetColumn(close, 2);
-        header.Children.Add(logo);
+        header.Children.Add(logoBox);
         header.Children.Add(titleStack);
         header.Children.Add(close);
         return header;
@@ -167,18 +172,312 @@ public sealed class ControlCenterWindow : Window
 
     private UIElement BuildFooter()
     {
-        var footer = new Grid { Height = 34, Margin = new Thickness(0, 8, 0, 0) };
+        var footer = new Grid { Height = 36, Margin = new Thickness(0, 8, 0, 0) };
         var line = Ui.Line(Palette.Stroke);
         line.VerticalAlignment = VerticalAlignment.Top;
         _status.FontSize = 10.5;
         _status.VerticalAlignment = VerticalAlignment.Bottom;
-        var version = Ui.Label("v" + Program.VersionText, 10, Palette.Tertiary);
-        version.HorizontalAlignment = HorizontalAlignment.Right;
-        version.VerticalAlignment = VerticalAlignment.Bottom;
+        _status.Margin = new Thickness(0, 0, 0, 6);
         footer.Children.Add(line);
         footer.Children.Add(_status);
-        footer.Children.Add(version);
+
+        var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
+        var export = new GlassButton { Text = "导出配置", Height = 30, Pad = 12, TextSize = 11, Variant = GlassButtonVariant.Ghost };
+        export.Click += (_, _) => ExportSettings();
+        var import = new GlassButton { Text = "导入配置", Height = 30, Pad = 12, TextSize = 11, Variant = GlassButtonVariant.Ghost, Margin = new Thickness(8, 0, 0, 0) };
+        import.Click += (_, _) => ImportSettings();
+        buttons.Children.Add(export);
+        buttons.Children.Add(import);
+        footer.Children.Add(buttons);
         return footer;
+    }
+
+    /// <summary>WinIsland 式主体：左侧导航 204px + 右侧标题 / 搜索 / 页面。</summary>
+    private UIElement BuildBody()
+    {
+        var body = new Grid { Margin = new Thickness(0, 10, 0, 0) };
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(204) });
+        body.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var sidebar = BuildSidebar();
+        Grid.SetColumn(sidebar, 0);
+        body.Children.Add(sidebar);
+
+        var content = new Grid { Margin = new Thickness(20, 2, 0, 0) };
+        content.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
+        content.RowDefinitions.Add(new RowDefinition { Height = new GridLength(1, GridUnitType.Star) });
+        var pageHeader = BuildPageHeader();
+        Grid.SetRow(pageHeader, 0);
+        Grid.SetRow(_pageHost, 1);
+        content.Children.Add(pageHeader);
+        content.Children.Add(_pageHost);
+
+        _searchPanel = new Border
+        {
+            Width = 300,
+            MaxHeight = 330,
+            CornerRadius = new CornerRadius(12),
+            Padding = new Thickness(6),
+            Background = new SolidColorBrush(Color.FromArgb(0xF2, 0x16, 0x1B, 0x26)),
+            BorderBrush = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)),
+            BorderThickness = new Thickness(1),
+            HorizontalAlignment = HorizontalAlignment.Right,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 52, 0, 0),
+            Visibility = Visibility.Collapsed,
+            Child = new StackPanel(),
+        };
+        System.Windows.Controls.Panel.SetZIndex(_searchPanel, 20);
+        Grid.SetRow(_searchPanel, 0);
+        Grid.SetRowSpan(_searchPanel, 2);
+        content.Children.Add(_searchPanel);
+
+        Grid.SetColumn(content, 1);
+        body.Children.Add(content);
+        return body;
+    }
+
+    private UIElement BuildSidebar()
+    {
+        var host = new Grid();
+        host.Children.Add(new GlassSurface { CornerRadius = 16 });
+
+        var panel = new StackPanel { Margin = new Thickness(8, 10, 8, 10) };
+        for (int i = 0; i < PageTitles.Length; i++)
+            panel.Children.Add(BuildNavItem(i, PageTitles[i], NavIcon(i)));
+
+        var scroller = new ScrollViewer
+        {
+            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
+            HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+            Focusable = false,
+            Content = panel,
+            Margin = new Thickness(0, 0, 0, 24),
+        };
+        host.Children.Add(scroller);
+
+        var version = Ui.Label("v" + Program.VersionText, 9.5, Palette.Tertiary);
+        version.HorizontalAlignment = HorizontalAlignment.Center;
+        version.VerticalAlignment = VerticalAlignment.Bottom;
+        version.Margin = new Thickness(0, 0, 0, 8);
+        host.Children.Add(version);
+        return host;
+    }
+
+    private static IconKind NavIcon(int page) => page switch
+    {
+        0 => IconKind.Launch,
+        1 => IconKind.Sliders,
+        2 => IconKind.Sun,
+        3 => IconKind.Settings,
+        4 => IconKind.Gauge,
+        5 => IconKind.Dock,
+        _ => IconKind.MenuBar,
+    };
+
+    private FrameworkElement BuildNavItem(int index, string text, IconKind icon)
+    {
+        var inner = new Grid();
+        inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(24) });
+        inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        var iconView = new IconView { Kind = icon, Width = 15, Height = 15, Stroke = Palette.Secondary, VerticalAlignment = VerticalAlignment.Center };
+        var label = Ui.Label(text, 12.5, Palette.Secondary);
+        label.Margin = new Thickness(6, 0, 0, 0);
+        label.VerticalAlignment = VerticalAlignment.Center;
+        Grid.SetColumn(iconView, 0);
+        Grid.SetColumn(label, 1);
+        inner.Children.Add(iconView);
+        inner.Children.Add(label);
+
+        var pill = new Border
+        {
+            CornerRadius = new CornerRadius(9),
+            Padding = new Thickness(10, 7, 10, 7),
+            Margin = new Thickness(1),
+            Background = Brushes.Transparent,
+            Cursor = Cursors.Hand,
+            Child = inner,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(pill, "设置页 " + text);
+        pill.MouseLeftButtonUp += (_, e) =>
+        {
+            ShowPage(index);
+            e.Handled = true;
+        };
+        _navItems.Add((index, pill, label, iconView));
+        return pill;
+    }
+
+    private UIElement BuildPageHeader()
+    {
+        var header = new Grid { Margin = new Thickness(0, 0, 0, 8), Background = Brushes.Transparent };
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        header.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+
+        _pageTitle.FontSize = 20.5;
+        _pageTitle.FontWeight = FontWeights.SemiBold;
+        _pageTitle.Foreground = Palette.Primary;
+        _pageTitle.TextTrimming = TextTrimming.CharacterEllipsis;
+        _pageSubtitle.FontSize = 11;
+        _pageSubtitle.Foreground = Palette.Tertiary;
+        _pageSubtitle.TextWrapping = TextWrapping.Wrap;
+        _pageSubtitle.Margin = new Thickness(0, 3, 0, 0);
+        _pageSubtitle.MaxWidth = 420;
+
+        var stack = new StackPanel();
+        stack.Children.Add(_pageTitle);
+        stack.Children.Add(_pageSubtitle);
+        Grid.SetColumn(stack, 0);
+        header.Children.Add(stack);
+
+        var searchHost = new Grid { Width = 230, Height = 34, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(10, 2, 0, 0) };
+        searchHost.Children.Add(new GlassSurface { CornerRadius = 10 });
+
+        _searchBox = new TextBox
+        {
+            Background = Brushes.Transparent,
+            BorderThickness = new Thickness(0),
+            Padding = new Thickness(11, 0, 8, 0),
+            FontSize = 11.5,
+            FontFamily = Ui.TextFont,
+            Foreground = Palette.Primary,
+            CaretBrush = Palette.Accent,
+            SelectionBrush = Palette.Accent,
+            VerticalContentAlignment = VerticalAlignment.Center,
+        };
+        System.Windows.Automation.AutomationProperties.SetName(_searchBox, "搜索设置");
+        _searchBox.TextChanged += (_, _) => OnSearchChanged();
+        _searchBox.PreviewKeyDown += (_, e) =>
+        {
+            if (e.Key != Key.Escape) return;
+            _searchBox.Text = "";
+            e.Handled = true;
+        };
+        searchHost.Children.Add(_searchBox);
+
+        _searchHint = Ui.Label("搜索设置…", 11.5, Palette.Tertiary);
+        _searchHint.Margin = new Thickness(12, 0, 0, 0);
+        _searchHint.VerticalAlignment = VerticalAlignment.Center;
+        _searchHint.IsHitTestVisible = false;
+        searchHost.Children.Add(_searchHint);
+
+        Grid.SetColumn(searchHost, 1);
+        header.Children.Add(searchHost);
+        return header;
+    }
+
+    private static readonly string[] PageTitles = { "小组件", "布局", "外观", "通用", "维护", "Dock", "菜单栏" };
+
+    private static readonly string[] PageSubtitles =
+    {
+        "只控制显示与否；单张卡片的专属选项请右键卡片 →「设置…」",
+        "布局方案、网格吸附与参考线、自动切换规则",
+        "三套搭配、材质滑杆、预设与玻璃效果",
+        "行为类开关，改动即时生效并写入本地配置",
+        "渲染后端、运行状态、更新、诊断与配置",
+        "底部程序坞，默认关闭；开启后在屏幕底部显示一条 Dock",
+        "顶部菜单栏，默认关闭、全透明；开启后显示菜单与状态面板",
+    };
+
+    private static readonly (string Title, int Page, string Keys)[] SearchIndex =
+    {
+        ("显示 / 隐藏小组件", 0, "小组件 卡片 开关 全部显示 全部隐藏"),
+        ("布局方案（保存 / 应用）", 1, "布局 方案 保存 应用"),
+        ("自动切换规则", 1, "规则 前台程序 时间段 电源 自动切换"),
+        ("网格吸附", 1, "网格 吸附 对齐"),
+        ("对齐参考线", 1, "参考线 对齐 拖动"),
+        ("拖动吸附", 1, "吸附 拖动"),
+        ("贴边半隐", 1, "贴边 半隐 边缘"),
+        ("重置卡片位置", 1, "重置 位置 卡片"),
+        ("视觉搭配", 2, "外观 搭配 预设 自然融合 微光 通透"),
+        ("模糊 / 折射 / 边沿", 2, "模糊 折射 边沿 滑杆"),
+        ("高光 / 色散", 2, "高光 色散 滑杆"),
+        ("圆角 / 内侧投影", 2, "圆角 投影 阴影"),
+        ("磨砂噪点 / 边角暗角 / 顶部渐变", 2, "噪点 暗角 渐变 磨砂"),
+        ("染色 / 壁纸取色 / 强调色", 2, "染色 壁纸 取色 强调色 主题色"),
+        ("夜间收敛高光 / 界面动画", 2, "夜间 动画 动效"),
+        ("动态壁纸自适应", 2, "动态壁纸 自适应 降帧"),
+        ("官方预设 / 我的材质预设", 2, "预设 材质 导出 导入"),
+        ("始终置顶", 3, "置顶 最前"),
+        ("开机自启", 3, "开机 自启 启动"),
+        ("全局快捷键", 3, "快捷键 显示 隐藏"),
+        ("每张卡片独立快捷键", 3, "快捷键 卡片 独立"),
+        ("排除出屏幕捕获", 3, "排除 捕获 截图 录屏"),
+        ("全屏自动隐藏", 3, "全屏 隐藏 游戏"),
+        ("点击穿透", 3, "穿透 鼠标 点击"),
+        ("玻璃通知", 3, "通知 提示 玻璃"),
+        ("硬件加速", 4, "硬件加速 GPU 渲染 软件渲染"),
+        ("遮挡时暂停抓屏", 4, "遮挡 暂停 抓屏 性能"),
+        ("智能帧率", 4, "智能 帧率 远程 电池 会议"),
+        ("抓屏失败自动重试", 4, "重试 抓屏 失败"),
+        ("运行状态 / 导出诊断包", 4, "运行状态 诊断包 日志 内存 性能"),
+        ("检查更新", 4, "更新 版本 GitHub"),
+        ("Dock 开关与外观", 5, "Dock 程序坞 自动隐藏 任务栏 图标"),
+        ("菜单栏开关与外观", 6, "菜单栏 顶部 透明 高度 不透明度"),
+    };
+
+    /// <summary>设置搜索：匹配标题或关键字，列出前 8 条，点一条跳到对应页。</summary>
+    private void OnSearchChanged()
+    {
+        if (_searchBox is null || _searchHint is null || _searchPanel is null) return;
+        string query = _searchBox.Text?.Trim() ?? "";
+        _searchHint.Visibility = query.Length == 0 ? Visibility.Visible : Visibility.Collapsed;
+        var host = _searchPanel.Child as StackPanel;
+        if (host is null) return;
+        host.Children.Clear();
+        if (query.Length == 0)
+        {
+            _searchPanel.Visibility = Visibility.Collapsed;
+            return;
+        }
+
+        var matches = new List<(string Title, int Page, string Keys)>();
+        foreach (var entry in SearchIndex)
+        {
+            if (entry.Title.Contains(query, StringComparison.OrdinalIgnoreCase) ||
+                entry.Keys.Contains(query, StringComparison.OrdinalIgnoreCase))
+                matches.Add(entry);
+            if (matches.Count >= 8) break;
+        }
+
+        if (matches.Count == 0)
+        {
+            var none = Ui.Label("没有匹配的设置", 11, Palette.Tertiary);
+            none.Margin = new Thickness(10, 8, 10, 8);
+            host.Children.Add(none);
+        }
+        else
+        {
+            foreach (var match in matches)
+            {
+                var item = match;
+                var row = new Border
+                {
+                    CornerRadius = new CornerRadius(8),
+                    Padding = new Thickness(10, 7, 10, 7),
+                    Background = Brushes.Transparent,
+                    Cursor = Cursors.Hand,
+                };
+                var text = new StackPanel();
+                text.Children.Add(Ui.Label(item.Title, 12, Palette.Primary));
+                var sub = Ui.Label(PageTitles[item.Page], 9.5, Palette.Tertiary);
+                sub.Margin = new Thickness(0, 1, 0, 0);
+                text.Children.Add(sub);
+                row.Child = text;
+                row.MouseEnter += (_, _) => row.Background = Palette.AccentSoft;
+                row.MouseLeave += (_, _) => row.Background = Brushes.Transparent;
+                row.MouseLeftButtonUp += (_, e) =>
+                {
+                    _searchBox.Text = "";
+                    _searchPanel.Visibility = Visibility.Collapsed;
+                    ShowPage(item.Page);
+                    e.Handled = true;
+                };
+                host.Children.Add(row);
+            }
+        }
+        _searchPanel.Visibility = Visibility.Visible;
     }
 
     private void BuildPages()
@@ -214,12 +513,25 @@ public sealed class ControlCenterWindow : Window
 
     private void ShowPage(int index)
     {
+        index = Math.Clamp(index, 0, _pages.Length - 1);
+        _currentPage = index;
         for (int i = 0; i < _pages.Length; i++)
         {
             if (_pages[i] is null) continue;
             _pages[i]!.Visibility = i == index ? Visibility.Visible : Visibility.Collapsed;
         }
-        if (_tabs.SelectedIndex != index) _tabs.SelectedIndex = index;
+        _pageTitle.Text = PageTitles[index];
+        _pageSubtitle.Text = PageSubtitles[index];
+        foreach (var (itemIndex, pill, text, icon) in _navItems)
+        {
+            bool selected = itemIndex == index;
+            pill.Background = selected ? Palette.AccentSoft : Brushes.Transparent;
+            text.Foreground = selected ? Palette.Primary : Palette.Secondary;
+            text.FontWeight = selected ? FontWeights.SemiBold : FontWeights.Normal;
+            icon.Stroke = selected ? Palette.Primary : Palette.Secondary;
+        }
+        if (_searchPanel is not null) _searchPanel.Visibility = Visibility.Collapsed;
+        _pages[index]?.ScrollToTop();
     }
 
     /// <summary>供自检/自动化切换页签。</summary>
@@ -228,11 +540,6 @@ public sealed class ControlCenterWindow : Window
     private StackPanel NewPage(string heading, string hint)
     {
         var page = new StackPanel { Margin = new Thickness(0, 0, 2, 6) };
-        page.Children.Add(Ui.Label(heading, 15.5, Palette.Primary, FontWeights.SemiBold));
-        var hintBlock = Ui.Label(hint, 10.5, Palette.Tertiary);
-        hintBlock.TextWrapping = TextWrapping.Wrap;
-        hintBlock.Margin = new Thickness(0, 4, 0, 14);
-        page.Children.Add(hintBlock);
         return page;
     }
 
@@ -1163,25 +1470,7 @@ public sealed class ControlCenterWindow : Window
         var updateRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
         _updateButton = new GlassButton { Text = "检查更新", Height = 34 };
         _updateButton.Click += async (_, _) => await HandleUpdateClickAsync();
-        var exportButton = new GlassButton
-        {
-            Text = "导出配置",
-            Height = 34,
-            Margin = new Thickness(10, 0, 0, 0),
-            Variant = GlassButtonVariant.Ghost,
-        };
-        exportButton.Click += (_, _) => ExportSettings();
-        var importButton = new GlassButton
-        {
-            Text = "导入配置",
-            Height = 34,
-            Margin = new Thickness(10, 0, 0, 0),
-            Variant = GlassButtonVariant.Ghost,
-        };
-        importButton.Click += (_, _) => ImportSettings();
         updateRow.Children.Add(_updateButton);
-        updateRow.Children.Add(exportButton);
-        updateRow.Children.Add(importButton);
         page.Children.Add(updateRow);
 
         _updateStatus = Ui.Label("从 GitHub 检查正式版更新，可直接下载安装。", 10, Palette.Tertiary);
@@ -1380,7 +1669,7 @@ public sealed class ControlCenterWindow : Window
     public void RefreshFromSettings()
     {
         BuildPages();
-        ShowPage(_tabs.SelectedIndex);
+        ShowPage(_currentPage);
         UpdateStatus();
         if (IsLoaded) _chrome.Activate(_settings);
     }

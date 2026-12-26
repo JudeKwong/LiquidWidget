@@ -13,13 +13,21 @@ namespace LiquidWidget;
 internal static class Program
 {
     internal const string AppDisplayName = "Liquid Widget";
-    internal const string VersionText = "1.0.4";
-    internal const string MutexName = @"Local\LiquidWidget.SingleInstance";
-    internal const string ShowEventName = @"Local\LiquidWidget.Show";
+    internal const string VersionText = "1.0.5beta1";
+    internal static string MutexName { get; private set; } = @"Local\LiquidWidget.SingleInstance";
+    internal static string ShowEventName { get; private set; } = @"Local\LiquidWidget.Show";
 
     [STAThread]
     private static int Main(string[] args)
     {
+        // --slot <名字>：给自检/并行测试用一套独立的单实例名，不打扰正在运行的主实例。
+        int slotIndex = Array.FindIndex(args, a => a.Equals("--slot", StringComparison.OrdinalIgnoreCase));
+        if (slotIndex >= 0 && slotIndex + 1 < args.Length && args[slotIndex + 1].Length > 0)
+        {
+            MutexName += "." + args[slotIndex + 1];
+            ShowEventName += "." + args[slotIndex + 1];
+        }
+
         if (HasFlag(args, "--selftest") || HasFlag(args, "--diagnose") || HasFlag(args, "--perf"))
         {
             AttachParentConsole();

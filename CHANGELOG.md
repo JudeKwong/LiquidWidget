@@ -23,6 +23,7 @@
 ### 其它
 
 - 控制中心新增「Dock」「菜单栏」两个页签（现在共 7 页）
+- 设置界面改为 WinIsland 式：左侧 7 项图标导航（小组件 / 布局 / 外观 / 通用 / 维护 / Dock / 菜单栏）、右侧页标题 + 副标题 + 设置搜索（可跳页）、页脚导出 / 导入配置；窗口 800×730
 - 旧设置文件没有新字段时，Dock 和菜单栏都是默认关闭
 - 保留 MacDock 的 MIT 归属（`licenses/MacDock-LICENSE.txt`、`THIRD-PARTY-NOTICES.md`）
 

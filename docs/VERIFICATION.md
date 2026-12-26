@@ -332,6 +332,15 @@ beta 目录在正式版发布后删除。
 
 - 从 WinIslands 迁移 Dock 与顶部菜单栏；两者默认关闭，控制中心新增「Dock」「菜单栏」两个页签（共 7 页）
 - Debug 构建 0 错误；运行冒烟：启用 Dock 时窗口创建成功，工作区底部预留 61px（Dock 胶囊实际高度）；启用菜单栏后顶部预留 28px；关闭后均恢复
-- Release win-x64 单文件自包含发布成功：LiquidWidget-1.0.5-beta1-windows-x64-portable.exe，73,178,480 B，ProductVersion 1.0.5-beta1，FileVersion 1.0.5.0
+- Release win-x64 单文件自包含发布成功：LiquidWidget-1.0.5-beta1-windows-x64-portable.exe，73,154,002 B（设置界面改版后重新发布），ProductVersion 1.0.5-beta1，FileVersion 1.0.5.0
 - --selftest 通过：golden hash 09268A4DD95E087A65E4130C68B001BE6A427908A4B26D1144015B6F6B53B7FB
-- SHA-256：$h（本地 SHA256SUMS.txt 已写入）
+- SHA-256：255D9AF84F83F83364B05D55A57F028C631CD3C6B7D2B1EF3FF42D22B83C89E1（本地 SHA256SUMS.txt 已写入）
+
+### 1.0.5beta1 设置界面改版（WinIsland 式）
+
+- 窗口 800×730：标题栏 50px；主体左侧 204px 玻璃导航（7 项，选中项强调色圆角条）+ 右侧内容区；页标题 20.5px、副标题 11px、搜索框 230×34；页脚右侧「导出配置 / 导入配置」
+- 设置搜索：内置 33 条索引（标题 / 关键字），匹配后列出前 8 条并跳到对应页
+- `--diagnose` 视觉树：`WINDOW ControlCenterWindow … size=800x730`；7 个 `设置页 …` 导航项；页标题 `fs=20.5`；搜索框 `name='搜索设置'`
+- `--page 0…6` 逐页渲染：退出码 0、`CLIPPED` = 0；内容宽度 526、页面 ScrollViewer 528×529，无横向溢出
+- `--slot <名字>`：自检用独立单实例名，可与正在运行的主实例并行；本次用它避开用户已启动的 1.0.5-beta1 实例
+- 同步把 `Program.VersionText` 从 1.0.4 修正为 1.0.5beta1（与 csproj / CHANGELOG 一致）

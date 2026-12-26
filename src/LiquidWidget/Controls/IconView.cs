@@ -13,6 +13,7 @@ public enum IconKind
     Calendar, Timer, Launch, Play, Pause, SkipBack, SkipForward, Music, Volume, VolumeMute, Circle, Clipboard,
     Globe, Battery, Feed, Coin, Wifi, Stopwatch, Chart,
     Hourglass, Repeat, Download, Camera, Users, Toggle, Bell,
+    Dock, MenuBar,
 }
 
 /// <summary>
@@ -267,6 +268,20 @@ public sealed class IconView : FrameworkElement
                 break;
             case IconKind.Bell:
                 DrawStroke(dc, pen, "M6.4,16.6 V10.8 A5.6,5.6 0 0 1 17.6,10.8 V16.6 L19.4,18.6 H4.6 Z", "M10.2,20.6 A2.2,2.2 0 0 0 13.8,20.6");
+                break;
+            case IconKind.Dock:
+                DrawStroke(dc, pen, "M3.4,14.6 A2.6,2.6 0 0 1 6,12 H18 A2.6,2.6 0 0 1 20.6,14.6 V18 A2,2 0 0 1 18.6,20 H5.4 A2,2 0 0 1 3.4,18 Z");
+                dc.DrawEllipse(brush, null, new Point(7.2, 16.4), 1.1, 1.1);
+                dc.DrawEllipse(brush, null, new Point(10.4, 16.4), 1.1, 1.1);
+                dc.DrawEllipse(brush, null, new Point(13.6, 16.4), 1.1, 1.1);
+                dc.DrawEllipse(brush, null, new Point(16.8, 16.4), 1.1, 1.1);
+                break;
+            case IconKind.MenuBar:
+                DrawStroke(dc, pen, "M3.8,4.6 H20.2 V9.4 H3.8 Z");
+                dc.DrawEllipse(brush, null, new Point(6.8, 7), 0.9, 0.9);
+                dc.DrawEllipse(brush, null, new Point(9.8, 7), 0.9, 0.9);
+                dc.DrawEllipse(brush, null, new Point(12.8, 7), 0.9, 0.9);
+                DrawStroke(dc, pen, "M4.4,13.6 H19.6", "M4.4,17.2 H15.4");
                 break;
             case IconKind.Calendar:
                 DrawStroke(dc, pen, "M5,6 A2,2 0 0 1 7,4 H17 A2,2 0 0 1 19,6 V18 A2,2 0 0 1 17,20 H7 A2,2 0 0 1 5,18 Z", "M5,9 H19", "M8,2.6 V5.4", "M16,2.6 V5.4");
