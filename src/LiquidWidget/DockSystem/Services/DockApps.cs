@@ -10,7 +10,7 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
-namespace WinIslands.Services;
+namespace LiquidWidget.DockSystem.Services;
 
 /// <summary>Dock 图标类型：普通应用，或内置入口（应用库 / 下载 / 回收站）。</summary>
 public enum DockSlotKind

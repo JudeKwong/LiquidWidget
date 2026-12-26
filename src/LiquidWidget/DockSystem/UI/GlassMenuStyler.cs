@@ -3,9 +3,9 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using LiquidGlass;
-using WinIslands.Services;
+using LiquidWidget.DockSystem.Services;
 
-namespace WinIslands.UI;
+namespace LiquidWidget.DockSystem.UI;
 
 /// <summary>
 /// 给新建的弹出菜单套上应用统一的「圆角 + 液态玻璃」样式。

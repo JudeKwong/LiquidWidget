@@ -1,36 +1,38 @@
 using System;
 using System.Collections.Generic;
 
-namespace WinIslands.Services;
+namespace LiquidWidget.DockSystem.Services;
 
 /// <summary>
 /// Dock 的纯几何 / 放大曲线（与 WPF 解耦，便于单元测试）。
-/// 交互参考 MacDock（Yuniuy/MacDock，MIT）的鼠标扫过程序坞时图标依次抬起的波峰：
+/// 交互参考 MyDockFinder 的 Dock 行为（图标基准 45、最大 128、间距 3、底边距 -5）：
 /// 指针下方的图标放大到 <see cref="NormalizeMagnification"/> 倍，向两侧按余弦钟形衰减。
 /// </summary>
 public static class DockLayoutMath
 {
-    public const double DefaultIconSize = 38.0;
-    public const double MinIconSize = 32.0;
-    public const double MaxIconSize = 80.0;
+    // 初版沿用了 MyDockFinder config 的 45 / 128 / 3，但实际桌面观感偏大；
+    // 现在改为紧凑默认（36 / 1.55× / 间距 2 / 范围 112），用户仍可在 Dock 设置里自由调整。
+    public const double DefaultIconSize = 36.0;
+    public const double MinIconSize = 24.0;
+    public const double MaxIconSize = 96.0;
     public const double DefaultMagnification = 1.55;
     public const double MinMagnification = 1.0;
-    public const double MaxMagnification = 2.2;
-    public const double DefaultRange = 141.0; // 3 × (38 + 9)，与 MacDock 的 R = 3 × (b + gap) 一致
+    public const double MaxMagnification = 3.2;
+    public const double DefaultRange = 112.0;
     public const double MinRange = 50.0;
-    public const double MaxRange = 240.0;
-    public const double DefaultSpacing = 9.0;
+    public const double MaxRange = 320.0;
+    public const double DefaultSpacing = 2.0;
     public const double MinSpacing = 0.0;
     public const double MaxSpacing = 24.0;
-    public const double DefaultBottomMargin = 8.0;
-    public const double MinBottomMargin = 0.0;
+    public const double DefaultBottomMargin = -5.0;
+    public const double MinBottomMargin = -12.0;
     public const double MaxBottomMargin = 40.0;
 
     /// <summary>程序坞背景条左右内边距（DIP）。</summary>
-    public const double BarPaddingX = 12.0;
+    public const double BarPaddingX = 10.0;
 
     /// <summary>程序坞背景条上下内边距（DIP）。</summary>
-    public const double BarPaddingY = 11.5;
+    public const double BarPaddingY = 8.0;
 
     public static double NormalizeIconSize(double value) =>
         double.IsFinite(value) ? Math.Clamp(value, MinIconSize, MaxIconSize) : DefaultIconSize;
@@ -47,8 +49,32 @@ public static class DockLayoutMath
     public static double NormalizeBottomMargin(double value) =>
         double.IsFinite(value) ? Math.Clamp(value, MinBottomMargin, MaxBottomMargin) : DefaultBottomMargin;
 
+    /// <summary>MyDockFinder 的六档 Dock 图标效果：无、放大、光照、放大+光照、选择、选择+光照。</summary>
+    public static string NormalizeIconEffect(string? value)
+    {
+        var v = (value ?? string.Empty).Trim();
+        return v.ToLowerInvariant() switch
+        {
+            "none" or "无" => "None",
+            "light" or "光照" => "Light",
+            "scaleandlight" or "放大和光照" or "放大 + 光照" => "ScaleAndLight",
+            "select" or "选择" => "Select",
+            "selectandlight" or "选择和光照" or "选择 + 光照" => "SelectAndLight",
+            _ => "Scale",
+        };
+    }
+
+    public static bool EffectScales(string? value) =>
+        NormalizeIconEffect(value) is "Scale" or "ScaleAndLight";
+
+    public static bool EffectLights(string? value) =>
+        NormalizeIconEffect(value) is "Light" or "ScaleAndLight" or "SelectAndLight";
+
+    public static bool EffectSelects(string? value) =>
+        NormalizeIconEffect(value) is "Select" or "SelectAndLight";
+
     /// <summary>
-    /// 放大曲线（取自 MacDock 的悬停波峰）：
+    /// 放大曲线（悬停波峰）：
     /// 距离 0 → <paramref name="maxScale"/>，距离 ≥ <paramref name="range"/> → 1，
     /// 中间为 cos⁴(π·d/(2R)) —— 指针下最高，向两侧快速但平滑地衰减，
     /// 形成一道连续而不过分扩散的波峰，而不是硬边。
@@ -71,12 +97,20 @@ public static class DockLayoutMath
     {
         var n = baseCenters?.Count ?? 0;
         var result = new double[n];
+        FillScaleTargets(baseCenters!, pointerX, range, maxScale, result);
+        return result;
+    }
+
+    /// <summary>写入已有数组，避免 60fps 悬停动画每帧分配 GC。</summary>
+    public static void FillScaleTargets(IReadOnlyList<double> baseCenters, double pointerX,
+        double range, double maxScale, double[] result)
+    {
+        var n = Math.Min(baseCenters?.Count ?? 0, result.Length);
         for (var i = 0; i < n; i++)
         {
             var distance = double.IsFinite(pointerX) ? Math.Abs(pointerX - baseCenters![i]) : double.PositiveInfinity;
             result[i] = ScaleForDistance(distance, range, maxScale);
         }
-        return result;
     }
 
     /// <summary>程序坞在基准（未放大）状态下的总宽度。</summary>
@@ -126,6 +160,15 @@ public static class DockLayoutMath
     {
         var n = scales?.Count ?? 0;
         var centers = new double[n];
+        FillCenters(scales!, barLeft, iconSize, spacing, paddingX, centers);
+        return centers;
+    }
+
+    /// <summary>写入已有 centers 数组，供 Dock 帧循环零分配复用。</summary>
+    public static void FillCenters(IReadOnlyList<double> scales, double barLeft, double iconSize,
+        double spacing, double paddingX, double[] centers)
+    {
+        var n = Math.Min(scales?.Count ?? 0, centers.Length);
         var x = barLeft + paddingX;
         for (var i = 0; i < n; i++)
         {
@@ -135,7 +178,6 @@ public static class DockLayoutMath
             centers[i] = x + width / 2.0;
             x += width + spacing;
         }
-        return centers;
     }
 
     /// <summary>窗口高度：最大放大图标的高度 + 上下留白 + 底边距 + 一点阴影余量。</summary>
@@ -143,6 +185,8 @@ public static class DockLayoutMath
         double bottomMargin)
     {
         var maxIcon = iconSize * NormalizeMagnification(maxScale);
-        return Math.Ceiling(maxIcon + barPaddingY * 2 + Math.Max(0, bottomMargin) + 16.0);
+        // 放大后的图标会向上越过 Dock 胶囊；窗口顶部额外留出 40 DIP 给应用名气泡和阴影，
+        // 否则最大倍率时标签会被窗口裁掉。工作区预留仍只按胶囊高度计算，不占额外桌面空间。
+        return Math.Ceiling(maxIcon + barPaddingY * 2 + Math.Max(0, bottomMargin) + 40.0);
     }
 }

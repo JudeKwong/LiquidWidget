@@ -115,7 +115,12 @@ public abstract class WidgetWindow : Window
         IsVisibleChanged += (_, _) =>
         {
             if (IsVisible) _chrome.Activate(Settings);
-            else _peekTimer.Stop();
+            else
+            {
+                _peekTimer.Stop();
+                // 隐藏的卡片不应继续抓屏或跑自动刷新定时器，否则会持续占 CPU 并拖慢可见窗口。
+                _chrome.Deactivate();
+            }
         };
 
         MouseEnter += (_, _) =>
@@ -188,16 +193,19 @@ public abstract class WidgetWindow : Window
         ApplyInk();
         UpdateGroupBar();
         OnSettingsApplied();
+        try { _settingsWindow?.ApplyAppearance(); } catch { }
     }
 
     /// <summary>只刷新材质与置顶（拖滑杆时用，不触发数据源重载）。</summary>
     public void ApplyAppearance()
     {
         Topmost = Settings.Topmost;
+        _chrome.ApplyTheme(Settings);
         Glass.Material = GlassLook.Create(Settings);
         _chrome.SetCornerRadius(EffectiveRadius);
         _chrome.ApplyEffects();
         if (!Settings.ExcludeFromCapture) _chrome.Activate(Settings);
+        try { _settingsWindow?.ApplyAppearance(); } catch { }
     }
 
     public void ApplyClickThrough() => Native.SetClickThrough(this, Settings.ClickThrough);

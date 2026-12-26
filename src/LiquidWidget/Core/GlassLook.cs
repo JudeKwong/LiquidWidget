@@ -65,6 +65,26 @@ public static class GlassLook
         return m;
     }
 
+    /// <summary>
+    /// 设置窗口固定使用的轻量液态玻璃：低折射、低色散、较低高光与更高磨砂。
+    /// 不读取外观页的三套材质、滑杆、染色或噪点/暗角/渐变，让大面板保持可读且不晕。
+    /// </summary>
+    public static GlassMaterial SettingsWindow()
+    {
+        var m = GlassMaterial.Liquid();
+        m.Preset = "Settings";
+        m.Transparency = 0.86;
+        m.Blur = 0.76;
+        m.Refraction = 12;
+        m.Edge = 14;
+        m.Dispersion = 0.05;
+        m.Highlight = 0.42;
+        m.Shadow = 0;
+        m.Tint = 0xFFFFFF;
+        m.Normalize();
+        return m;
+    }
+
     public static string StyleName(int style) => style switch
     {
         2 => "低调微光",

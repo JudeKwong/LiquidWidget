@@ -213,6 +213,7 @@ public sealed class GlassMenuWindow : Window
 
     private void Build(IReadOnlyList<GlassMenuItem> items)
     {
+        _chrome.ApplyTheme(_settings);
         _host.Children.Clear();
         _rows.Clear();
 

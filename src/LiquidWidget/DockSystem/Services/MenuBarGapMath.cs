@@ -1,7 +1,7 @@
 using System.Windows;
 using System.Windows.Media;
 
-namespace WinIslands.Services;
+namespace LiquidWidget.DockSystem.Services;
 
 /// <summary>灵动岛卡片当前在屏幕上的形状：外接矩形（DIP）与圆角半径（随展开 / 收起实时变化）。</summary>
 public readonly record struct IslandCardShape(Rect Bounds, double CornerRadius);

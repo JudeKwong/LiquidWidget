@@ -6,9 +6,9 @@ using System.Windows.Media;
 using System.Windows.Media.Effects;
 using System.Windows.Threading;
 using LiquidGlass;
-using WinIslands.Services;
+using LiquidWidget.DockSystem.Services;
 
-namespace WinIslands.UI;
+namespace LiquidWidget.DockSystem.UI;
 
 /// <summary>
 /// 右键菜单的液态玻璃。菜单住在独立的 Popup 窗口里，做法与灵动岛卡片同一套：

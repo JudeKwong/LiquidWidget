@@ -33,10 +33,10 @@ internal sealed class App : Application
     private Thread? _listener;
     private EventWaitHandle? _showSignal;
     private HotKey? _hotkey;
-    private WinIslands.Services.SettingsService? _dockSettings;
-    private WinIslands.Services.ThemeService? _dockTheme;
-    private WinIslands.UI.DockWindow? _dockWindow;
-    private WinIslands.UI.MenuBarWindow? _menuBarWindow;
+    private LiquidWidget.DockSystem.Services.SettingsService? _dockSettings;
+    private LiquidWidget.DockSystem.Services.ThemeService? _dockTheme;
+    private LiquidWidget.DockSystem.UI.DockWindow? _dockWindow;
+    private LiquidWidget.DockSystem.UI.MenuBarWindow? _menuBarWindow;
 
     public App(string[] args)
     {
@@ -67,8 +67,8 @@ internal sealed class App : Application
         if (string.IsNullOrWhiteSpace(settings.City)) settings.City = "北京";
         GlassMenuWindow.Settings = settings;
         GlassTextMenu.Install();
-        _dockSettings = new WinIslands.Services.SettingsService(_store);
-        _dockTheme = new WinIslands.Services.ThemeService();
+        _dockSettings = new LiquidWidget.DockSystem.Services.SettingsService(_store);
+        _dockTheme = new LiquidWidget.DockSystem.Services.ThemeService();
         _store.Saved += OnStoreSaved;
         _manager = new WidgetManager(settings, _store);
         _tray = new TrayIcon(_manager);
@@ -110,7 +110,7 @@ internal sealed class App : Application
         {
             if (_dockWindow is null)
             {
-                var w = new WinIslands.UI.DockWindow(_dockSettings, _dockTheme, () =>
+                var w = new LiquidWidget.DockSystem.UI.DockWindow(_dockSettings, _dockTheme, () =>
                 {
                     _manager?.ShowControlCenter();
                     _manager?.SelectControlCenterTab(5);
@@ -130,18 +130,16 @@ internal sealed class App : Application
         {
             if (_menuBarWindow is null)
             {
-                var actions = new WinIslands.UI.MenuBarActions
+                var actions = new LiquidWidget.DockSystem.UI.MenuBarActions
                 {
-                    OpenSettings = () => { _manager?.ShowControlCenter(); _manager?.SelectControlCenterTab(0); },
-                    OpenDockSettings = () => { _manager?.ShowControlCenter(); _manager?.SelectControlCenterTab(5); },
-                    OpenMenuBarSettings = () => { _manager?.ShowControlCenter(); _manager?.SelectControlCenterTab(6); },
+                    OpenSettings = () => _manager?.ShowControlCenter(),
                     ToggleDockEnabled = () => _dockSettings?.Update(x => x.DockEnabled = !x.DockEnabled),
                     ToggleMenuBarEnabled = () => _dockSettings?.Update(x => x.MenuBarEnabled = !x.MenuBarEnabled),
                     ExitApplication = RequestExit,
                     IsIslandVisible = () => false,
                     GetIslandCard = null,
                 };
-                var w = new WinIslands.UI.MenuBarWindow(_dockSettings, _dockTheme, actions);
+                var w = new LiquidWidget.DockSystem.UI.MenuBarWindow(_dockSettings, _dockTheme, actions);
                 _menuBarWindow = w;
                 w.Closed += (_, _) => { if (ReferenceEquals(_menuBarWindow, w)) _menuBarWindow = null; };
                 w.Show();
@@ -243,6 +241,17 @@ internal sealed class App : Application
 
         // 自检一定要带上控制中心，便于核对排版。
         _manager?.ShowControlCenter();
+        if (Array.Exists(_args, a => a.Equals("--launchpad", StringComparison.OrdinalIgnoreCase))
+            && _dockSettings is not null && _dockTheme is not null)
+        {
+            var launchpad = new LiquidWidget.DockSystem.UI.LaunchpadWindow(_dockSettings, _dockTheme);
+            launchpad.Show();
+            launchpad.Activate();
+            launchpad.FocusSearch();
+        }
+        if (Array.Exists(_args, a => a.Equals("--background-apps", StringComparison.OrdinalIgnoreCase))
+            && _menuBarWindow is not null)
+            Console.WriteLine("background apps: " + _menuBarWindow.ProbeBackgroundApps());
         Console.WriteLine($"render: {Core.GpuInfo.Describe()} · 硬件加速={(Core.GpuInfo.Active ? "开" : "关")}");
         if (Array.Exists(_args, a => a.Equals("--tray", StringComparison.OrdinalIgnoreCase)))
             Dispatcher.BeginInvoke(new Action(() => _tray?.OpenMenuForTest()));

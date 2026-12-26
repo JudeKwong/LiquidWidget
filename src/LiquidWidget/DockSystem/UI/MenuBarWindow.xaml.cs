@@ -1,6 +1,9 @@
 using System;
+using System.Globalization;
 using System.Net.NetworkInformation;
 using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using AppSettings = LiquidWidget.Core.AppSettings;
 using System.Windows;
 using System.Windows.Controls;
@@ -9,17 +12,16 @@ using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using LiquidGlass;
-using WinIslands.Services;
+using LiquidWidget.DockSystem.Services;
+using LiquidWidget.Services;
 using Color = System.Windows.Media.Color;
 
-namespace WinIslands.UI;
+namespace LiquidWidget.DockSystem.UI;
 
 /// <summary>菜单栏菜单项需要的宿主回调（由 App 接线）。</summary>
 public sealed class MenuBarActions
 {
     public Action? OpenSettings { get; init; }
-    public Action? OpenDockSettings { get; init; }
-    public Action? OpenMenuBarSettings { get; init; }
     public Action? OpenPluginSettings { get; init; }
     public Action? OpenAbout { get; init; }
     public Action? ToggleIslandVisibility { get; init; }
@@ -34,7 +36,7 @@ public sealed class MenuBarActions
 
 /// <summary>
 /// macOS 风格顶部菜单栏（参考 MacDock 的 MenuBar）：一条横跨主屏顶部的置顶不抢焦点窗口。
-/// 左侧是 WinIslands 菜单与 文件 / 显示 / 帮助（真实可用：打开设置、切换 Dock 与灵动岛等），
+/// 左侧是 LiquidWidget 菜单与 文件 / 显示 / 帮助（真实可用：打开设置、切换 Dock 与灵动岛等），
 /// 右侧是状态区：电量、网络、日期、时间。作为 Windows AppBar 注册后，最大化窗口会把工作区
 /// 让到菜单栏下方；全屏应用 / 演示模式时自动隐藏。
 /// </summary>
@@ -81,6 +83,10 @@ public partial class MenuBarWindow : Window
     private int _batteryPercent = -1;
     private bool _batteryCharging;
     private bool _networkAvailable = true;
+    private readonly SystemMonitor _monitor = new();
+    private SystemSample _lastSample;
+    private bool _weatherLoading;
+    private DateTime _weatherRefreshAt = DateTime.MinValue;
     private bool _hiddenForFullscreen;
     private bool _glassEnabled;
     private bool _glassAllowed;
@@ -198,7 +204,7 @@ public partial class MenuBarWindow : Window
     {
         if (!IsLoaded) return;
         var s = _settings.Current;
-        var height = double.IsFinite(s.MenuBarHeight) ? Math.Clamp(s.MenuBarHeight, 22.0, 40.0) : 28.0;
+        var height = double.IsFinite(s.MenuBarHeight) ? Math.Clamp(s.MenuBarHeight, 20.0, 40.0) : 24.0;
         var oldHeight = Height;
         var oldWidth = Width;
 
@@ -251,7 +257,16 @@ public partial class MenuBarWindow : Window
         TxtDate.Foreground = text;
         TxtBattery.Foreground = text;
         TxtNetwork.Foreground = text;
+        TxtMonitor.Foreground = text;
+        TxtWeather.Foreground = text;
+        TxtVolume.Foreground = text;
         TxtActiveApp.Foreground = text;
+        LogoGlyph.Fill = text;
+        TxtIme.Foreground = text;
+        BtnIme.Foreground = text;
+        BtnMonitor.Foreground = text;
+        BtnWeather.Foreground = text;
+        BtnVolume.Foreground = text;
         BtnBackgroundApps.Foreground = text;
         BtnBattery.Foreground = text;
         BtnNetwork.Foreground = text;
@@ -296,16 +311,7 @@ public partial class MenuBarWindow : Window
 
     private bool IsDarkTheme()
     {
-        try
-        {
-            if (_theme.TextPrimary is SolidColorBrush b)
-            {
-                var c = b.Color;
-                return (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) > 140.0;
-            }
-        }
-        catch { }
-        return true;
+        return !_settings.Current.IsLightTheme;
     }
 
     // ── 状态区 ─────────────────────────────────────────────
@@ -319,6 +325,63 @@ public partial class MenuBarWindow : Window
         TxtDate.Text = zh
             ? now.ToString("M月d日 ddd")
             : now.ToString("ddd, MMM d");
+        UpdateImeLabel();
+    }
+
+    private void UpdateImeLabel()
+    {
+        if (TxtIme is null) return;
+        string label = "EN";
+        try
+        {
+            var lang = System.Windows.Input.InputLanguageManager.Current.CurrentInputLanguage;
+            var name = lang?.Name ?? string.Empty;
+            if (name.StartsWith("zh", StringComparison.OrdinalIgnoreCase))
+                label = name.Contains("TW", StringComparison.OrdinalIgnoreCase)
+                    || name.Contains("HK", StringComparison.OrdinalIgnoreCase)
+                    || name.Contains("MO", StringComparison.OrdinalIgnoreCase)
+                    ? "繁" : "中";
+            else if (name.StartsWith("ja", StringComparison.OrdinalIgnoreCase)) label = "あ";
+            else if (name.StartsWith("ko", StringComparison.OrdinalIgnoreCase)) label = "한";
+        }
+        catch { /* 输入法服务不可用时保留 EN */ }
+        if (TxtIme.Text != label) TxtIme.Text = label;
+    }
+
+    private void ImeButton_Click(object sender, RoutedEventArgs e)
+    {
+        try
+        {
+            var manager = System.Windows.Input.InputLanguageManager.Current;
+            var available = manager.AvailableInputLanguages;
+            if (available is null) return;
+            var languages = new System.Collections.Generic.List<CultureInfo>();
+            foreach (CultureInfo lang in available) languages.Add(lang);
+            if (languages.Count < 2) return;
+            var current = manager.CurrentInputLanguage;
+            CultureInfo? next = null;
+            var takeNext = false;
+            foreach (var lang in languages)
+            {
+                if (takeNext) { next = lang; break; }
+                if (string.Equals(lang.Name, current?.Name, StringComparison.OrdinalIgnoreCase))
+                    takeNext = true;
+            }
+            if (next is null)
+            {
+                foreach (var lang in languages)
+                {
+                    if (!string.Equals(lang.Name, current?.Name, StringComparison.OrdinalIgnoreCase))
+                    {
+                        next = lang;
+                        break;
+                    }
+                }
+            }
+            if (next is not null) manager.CurrentInputLanguage = next;
+            UpdateImeLabel();
+        }
+        catch { /* 某些输入法拒绝切换时保持当前状态 */ }
     }
 
     private void UpdateStatus()
@@ -356,7 +419,82 @@ public partial class MenuBarWindow : Window
         }
         catch { _hasBattery = false; }
 
+        UpdateStatusExtras();
         ApplyStatusVisibility();
+    }
+
+    private void UpdateStatusExtras()
+    {
+        try
+        {
+            _lastSample = _monitor.Sample();
+            TxtMonitor.Text = $"CPU {_lastSample.Cpu * 100:0}% · 内存 {_lastSample.Memory * 100:0}%";
+        }
+        catch { /* 监视采样失败时保留上一次文本 */ }
+        try
+        {
+            var volume = SystemVolume.GetVolume();
+            var muted = SystemVolume.IsMuted();
+            TxtVolume.Text = muted ? "\uE74F" : "\uE767";
+            BtnVolume.ToolTip = muted ? "音量：静音" : $"音量：{Math.Round((volume ?? 0) * 100):0}%";
+        }
+        catch { /* 音频服务不可用时保留图标 */ }
+        UpdateWeatherDisplay();
+        if (_settings.Current.MenuBarShowWeather && !_weatherLoading
+            && (DateTime.UtcNow - _weatherRefreshAt).TotalMinutes >= 15)
+        {
+            _weatherRefreshAt = DateTime.UtcNow;
+            _weatherLoading = true;
+            _ = RefreshWeatherAsync();
+        }
+    }
+
+    private void UpdateWeatherDisplay()
+    {
+        if (TxtWeather is null) return;
+        var w = _settings.Current.Weather;
+        if (w is null) { TxtWeather.Text = "天气 —"; return; }
+        var symbol = !w.IsDay ? "☾" : WeatherCodes.IsRainy(w.Code) ? "☂" : w.Code is 0 or 1 ? "☀" : "⛅";
+        TxtWeather.Text = $"{symbol} {w.Temperature:0}°";
+        BtnWeather.ToolTip = $"{w.Label} {w.Temperature:0}°C · 体感 {w.Apparent:0}°C · 湿度 {w.Humidity:0}%"
+            + (w.Aqi > 0 ? $" · AQI {w.Aqi}" : "");
+    }
+
+    private async Task RefreshWeatherAsync()
+    {
+        try
+        {
+            var s = _settings.Current;
+            var city = string.IsNullOrWhiteSpace(s.City) ? "北京" : s.City.Trim();
+            var result = await new WeatherService().FetchAsync(city, s.Latitude, s.Longitude, CancellationToken.None);
+            if (result is not null)
+            {
+                s.Weather = new LiquidWidget.Core.WeatherSnapshot
+                {
+                    Label = result.Label,
+                    Temperature = result.Temperature,
+                    Apparent = result.Apparent,
+                    High = result.High,
+                    Low = result.Low,
+                    Humidity = result.Humidity,
+                    Wind = result.Wind,
+                    Code = result.Code,
+                    IsDay = result.IsDay,
+                    Aqi = result.Aqi,
+                    AqiLabel = result.AqiLabel,
+                    PrecipProbability = result.PrecipProbability,
+                    UvIndex = result.UvIndex,
+                    HourTemperatures = result.HourTemperatures,
+                    UpdatedAt = DateTime.Now.ToString("HH:mm"),
+                };
+            }
+        }
+        catch { /* 天气获取失败不阻塞菜单栏 */ }
+        finally
+        {
+            _weatherLoading = false;
+            if (IsLoaded) _ = Dispatcher.BeginInvoke(new Action(UpdateWeatherDisplay));
+        }
     }
 
     private void ApplyStatusVisibility()
@@ -364,6 +502,9 @@ public partial class MenuBarWindow : Window
         var s = _settings.Current;
         BtnBattery.Visibility = s.MenuBarShowBattery && _hasBattery ? Visibility.Visible : Visibility.Collapsed;
         BtnNetwork.Visibility = s.MenuBarShowNetwork ? Visibility.Visible : Visibility.Collapsed;
+        BtnMonitor.Visibility = s.MenuBarShowMonitor ? Visibility.Visible : Visibility.Collapsed;
+        BtnWeather.Visibility = s.MenuBarShowWeather ? Visibility.Visible : Visibility.Collapsed;
+        BtnVolume.Visibility = s.MenuBarShowVolume ? Visibility.Visible : Visibility.Collapsed;
         BtnDate.Visibility = s.MenuBarShowDate ? Visibility.Visible : Visibility.Collapsed;
         BtnClock.Visibility = s.MenuBarShowClock ? Visibility.Visible : Visibility.Collapsed;
     }
@@ -516,14 +657,12 @@ public partial class MenuBarWindow : Window
     private void BuildMenus()
     {
         _appMenu = NewMenu();
-        _appMenu.Items.Add(Item("关于 WinIslands", () => _actions.OpenAbout?.Invoke()));
+        _appMenu.Items.Add(Item("关于 LiquidWidget", () => _actions.OpenAbout?.Invoke()));
         _appMenu.Items.Add(new Separator());
-        _appMenu.Items.Add(Item("设置…", () => _actions.OpenSettings?.Invoke()));
-        _appMenu.Items.Add(Item("Dock 设置…", () => _actions.OpenDockSettings?.Invoke()));
-        _appMenu.Items.Add(Item("菜单栏设置…", () => _actions.OpenMenuBarSettings?.Invoke()));
+        _appMenu.Items.Add(Item("设置", () => _actions.OpenSettings?.Invoke()));
         _appMenu.Items.Add(Item("插件…", () => _actions.OpenPluginSettings?.Invoke()));
-        _appMenu.Items.Add(Item("GitHub 仓库", () => OpenUrl("https://github.com/JudeKwong/WinIslands")));
-        _appMenu.Items.Add(Item("使用文档", () => OpenUrl("https://github.com/JudeKwong/WinIslands#readme")));
+        _appMenu.Items.Add(Item("GitHub 仓库", () => OpenUrl("https://github.com/JudeKwong/LiquidWidget")));
+        _appMenu.Items.Add(Item("使用文档", () => OpenUrl("https://github.com/JudeKwong/LiquidWidget#readme")));
         _appMenu.Items.Add(new Separator());
         _miIsland = new MenuItem { Header = "显示灵动岛", IsCheckable = false };
         _miIsland.Click += (_, _) => _actions.ToggleIslandVisibility?.Invoke();
@@ -550,7 +689,7 @@ public partial class MenuBarWindow : Window
         _appMenu.Items.Add(new Separator());
         if (_actions.CheckForUpdates is not null)
             _appMenu.Items.Add(Item("检查更新…", () => _actions.CheckForUpdates?.Invoke()));
-        _appMenu.Items.Add(Item("退出 WinIslands", () => _actions.ExitApplication?.Invoke()));
+        _appMenu.Items.Add(Item("退出 LiquidWidget", () => _actions.ExitApplication?.Invoke()));
         _appMenu.Opened += (_, _) => SyncMenuChecks();
         BtnAppMenu.ContextMenu = _appMenu;
     }
@@ -613,7 +752,7 @@ public partial class MenuBarWindow : Window
     private static void ConfirmPowerAction(bool restart)
     {
         var text = restart ? "确定要重新启动计算机吗？" : "确定要关闭计算机吗？";
-        if (MessageBox.Show(text, "WinIslands", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+        if (MessageBox.Show(text, "LiquidWidget", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
         try
         {
             System.Diagnostics.Process.Start(new System.Diagnostics.ProcessStartInfo("shutdown.exe", restart ? "/r /t 0" : "/s /t 0")
@@ -830,9 +969,9 @@ public partial class MenuBarWindow : Window
         AddDynamicMenuButton(Z("窗口", "Window"), window);
 
         var help = NewDynamicMenu();
-        help.Items.Add(Item(Z("关于 WinIslands", "About WinIslands"), () => _actions.OpenAbout?.Invoke()));
-        help.Items.Add(Item("GitHub", () => OpenUrl("https://github.com/JudeKwong/WinIslands")));
-        help.Items.Add(Item(Z("使用文档", "Documentation"), () => OpenUrl("https://github.com/JudeKwong/WinIslands#readme")));
+        help.Items.Add(Item(Z("关于 LiquidWidget", "About LiquidWidget"), () => _actions.OpenAbout?.Invoke()));
+        help.Items.Add(Item("GitHub", () => OpenUrl("https://github.com/JudeKwong/LiquidWidget")));
+        help.Items.Add(Item(Z("使用文档", "Documentation"), () => OpenUrl("https://github.com/JudeKwong/LiquidWidget#readme")));
         AddDynamicMenuButton(Z("帮助", "Help"), help);
     }
 

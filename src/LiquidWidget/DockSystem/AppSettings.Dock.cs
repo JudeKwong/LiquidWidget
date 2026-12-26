@@ -1,10 +1,10 @@
 using System.Collections.Generic;
-using WinIslands.Services;
+using LiquidWidget.DockSystem.Services;
 
 namespace LiquidWidget.Core;
 
 /// <summary>
-/// LiquidWidget: 从 WinIslands 迁移过来的 Dock 与顶部菜单栏设置（默认都关闭）。
+/// LiquidWidget: Dock 与顶部菜单栏设置（从早期迁移版本延续，默认都关闭）。
 /// 与原有小组件设置存在同一个 settings.json 里。
 /// </summary>
 public sealed partial class AppSettings
@@ -16,6 +16,8 @@ public sealed partial class AppSettings
     public bool DockShowRunningApps { get; set; } = true;
     public double DockIconSize { get; set; } = DockLayoutMath.DefaultIconSize;
     public double DockMagnification { get; set; } = DockLayoutMath.DefaultMagnification;
+    /// <summary>None / Scale / Light / ScaleAndLight / Select / SelectAndLight；默认保持放大。</summary>
+    public string DockIconEffect { get; set; } = "Scale";
     public double DockMagnificationRange { get; set; } = DockLayoutMath.DefaultRange;
     public double DockIconSpacing { get; set; } = DockLayoutMath.DefaultSpacing;
     public double DockBottomMargin { get; set; } = DockLayoutMath.DefaultBottomMargin;
@@ -35,8 +37,11 @@ public sealed partial class AppSettings
     public bool MenuBarShowDate { get; set; } = true;
     public bool MenuBarShowBattery { get; set; } = true;
     public bool MenuBarShowNetwork { get; set; } = true;
+    public bool MenuBarShowMonitor { get; set; } = true;
+    public bool MenuBarShowWeather { get; set; } = true;
+    public bool MenuBarShowVolume { get; set; } = true;
     public bool MenuBarSolid { get; set; } = false;
-    public double MenuBarHeight { get; set; } = 28;
+    public double MenuBarHeight { get; set; } = 24;
     public double MenuBarOpacity { get; set; } = 0.72;
 
     // ── 迁移过来的窗口使用的玻璃 / 动效兼容字段 ────────────────

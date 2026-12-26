@@ -51,8 +51,9 @@ public sealed class ControlCenterWindow : Window
         _store = store;
         _manager = manager;
 
-        Width = 800;
-        Height = 730;
+        // 设置窗口放大，同时保证小屏仍能完整显示；2560×1440 下为 960×840。
+        Width = Math.Clamp(SystemParameters.WorkArea.Width - 40, 800, 960);
+        Height = Math.Clamp(SystemParameters.WorkArea.Height - 40, 720, 840);
         WindowStyle = WindowStyle.None;
         AllowsTransparency = true;
         Background = Brushes.Transparent;
@@ -64,7 +65,9 @@ public sealed class ControlCenterWindow : Window
         FontFamily = Ui.TextFont;
         Title = "Liquid Widget 设置";
 
-        _chrome = new GlassChrome(this, settings, 28, new Thickness(24, 14, 24, 14));
+        // 与 WinIslands 设置窗口一致：24px 圆角、1px 窗沿、主题底色 25% 色罩叠在液态玻璃上；
+        // 禁用排除抓屏 / 玻璃失败时退回 #1C1C1E（深色）或 #F2F2F7（浅色）不透明底板。
+        _chrome = new GlassChrome(this, settings, 24, new Thickness(24, 14, 24, 14), settingsSurface: true);
         _chrome.Glass.IdleIntervalMs = GpuInfo.Active ? 800 : 1600;
         Content = _chrome.Root;
         WinUi.Install(this, Palette);
@@ -97,6 +100,12 @@ public sealed class ControlCenterWindow : Window
             _chrome.Activate(_settings);
             if (!GpuInfo.Active) _chrome.Glass.IdleIntervalMs = Math.Max(1600, _chrome.Glass.IdleIntervalMs * 2);
             UpdateStatus();
+        };
+        IsVisibleChanged += (_, _) =>
+        {
+            if (!IsLoaded) return;
+            if (IsVisible) _chrome.Activate(_settings);
+            else _chrome.Deactivate();
         };
         Closing += (_, e) =>
         {
@@ -374,6 +383,7 @@ public sealed class ControlCenterWindow : Window
         ("拖动吸附", 1, "吸附 拖动"),
         ("贴边半隐", 1, "贴边 半隐 边缘"),
         ("重置卡片位置", 1, "重置 位置 卡片"),
+        ("主题模式（深色 / 浅色）", 2, "主题 深色 浅色 暗色 亮色 模式 theme"),
         ("视觉搭配", 2, "外观 搭配 预设 自然融合 微光 通透"),
         ("模糊 / 折射 / 边沿", 2, "模糊 折射 边沿 滑杆"),
         ("高光 / 色散", 2, "高光 色散 滑杆"),
@@ -398,7 +408,10 @@ public sealed class ControlCenterWindow : Window
         ("运行状态 / 导出诊断包", 4, "运行状态 诊断包 日志 内存 性能"),
         ("检查更新", 4, "更新 版本 GitHub"),
         ("Dock 开关与外观", 5, "Dock 程序坞 自动隐藏 任务栏 图标"),
+        ("Dock 图标大小与间距", 5, "Dock 图标 大小 间距 紧凑 缩小 放大倍率"),
+        ("Dock 图标效果（放大 / 光照 / 选择）", 5, "Dock 图标 效果 放大 光照 选择 关闭"),
         ("菜单栏开关与外观", 6, "菜单栏 顶部 透明 高度 不透明度"),
+        ("菜单栏系统监视 / 天气 / 音量", 6, "菜单栏 CPU 内存 监视 天气 温度 音量 音量条"),
     };
 
     /// <summary>设置搜索：匹配标题或关键字，列出前 8 条，点一条跳到对应页。</summary>
@@ -535,36 +548,72 @@ public sealed class ControlCenterWindow : Window
     {
         var page = NewPage("Dock", "底部程序坞，默认关闭。开启后会在屏幕底部显示一条 macOS 风格的 Dock。");
         page.Children.Add(_ui!.Toggle("启用 Dock", "默认关闭。打开后创建底部 Dock；关闭即移除。", _settings.DockEnabled, v => _settings.DockEnabled = v));
+
+        page.Children.Add(_ui.Section("图标大小与间距", "拖动立即生效；紧凑默认：图标 36 DIP、间距 2 DIP、放大 1.55×、范围 112 DIP。"));
+        page.Children.Add(_ui.Slider("图标大小", 24, 96, _settings.DockIconSize, v => $"{v:0} DIP", v => _settings.DockIconSize = v));
+        page.Children.Add(_ui.Slider("图标间距", 0, 24, _settings.DockIconSpacing, v => $"{v:0} DIP", v => _settings.DockIconSpacing = v));
+
+        page.Children.Add(WinUi.Label("图标效果", Palette));
+        var effectKeys = new[] { "Scale", "ScaleAndLight", "Light", "Select", "SelectAndLight", "None" };
+        var effectNames = new[] { "放大（默认）", "放大 + 光照", "光照", "选择", "选择 + 光照", "无" };
+        var currentEffect = LiquidWidget.DockSystem.Services.DockLayoutMath.NormalizeIconEffect(_settings.DockIconEffect);
+        var effectIndex = Array.IndexOf(effectKeys, currentEffect);
+        if (effectIndex < 0) effectIndex = 0;
+        var effectCombo = WinUi.Combo(effectNames, effectIndex, index =>
+        {
+            if (_syncing) return;
+            _settings.DockIconEffect = effectKeys[Math.Clamp(index, 0, effectKeys.Length - 1)];
+            _store.SaveSoon();
+        }, Palette, 220);
+        System.Windows.Automation.AutomationProperties.SetName(effectCombo, "Dock 图标效果");
+        page.Children.Add(effectCombo);
+        page.Children.Add(WinUi.Hint("放大：悬停波峰；光照：柔和蓝色光晕；选择：悬停高亮。可叠加或选择「无」关闭效果。", Palette));
+        page.Children.Add(_ui.Slider("放大倍率", 1.0, 3.2, _settings.DockMagnification, v => $"{v:0.00}×", v => _settings.DockMagnification = v));
+        page.Children.Add(_ui.Slider("放大影响范围", 50, 320, _settings.DockMagnificationRange, v => $"{v:0} DIP", v => _settings.DockMagnificationRange = v));
+        page.Children.Add(_ui.Slider("底边距（负值贴边下沉）", -12, 40, _settings.DockBottomMargin, v => $"{v:0} DIP", v => _settings.DockBottomMargin = v));
+
+        var resetDock = WinUi.Button("恢复紧凑默认", () =>
+        {
+            _settings.DockIconEffect = "Scale";
+            _settings.DockIconSize = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultIconSize;
+            _settings.DockIconSpacing = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultSpacing;
+            _settings.DockMagnification = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultMagnification;
+            _settings.DockMagnificationRange = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultRange;
+            _settings.DockBottomMargin = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultBottomMargin;
+            _store.SaveNow();
+            RefreshFromSettings();
+            UpdateStatus("已恢复 Dock 紧凑默认外观");
+        }, Palette);
+        resetDock.HorizontalAlignment = HorizontalAlignment.Left;
+        resetDock.Margin = new Thickness(0, 8, 0, 2);
+        page.Children.Add(resetDock);
+
+        page.Children.Add(_ui.Section("显示与行为"));
         page.Children.Add(_ui.Toggle("自动隐藏", "鼠标碰到底边时滑出，移开后收回。", _settings.DockAutoHide, v => _settings.DockAutoHide = v));
         page.Children.Add(_ui.Toggle("保证应用窗口不被 Dock 覆盖", "只为 Dock 胶囊实际占用的高度在底部预留工作区。", _settings.DockReserveSpace, v => _settings.DockReserveSpace = v));
         page.Children.Add(_ui.Toggle("显示运行中的程序", "把未固定的运行中应用也显示在 Dock。", _settings.DockShowRunningApps, v => _settings.DockShowRunningApps = v));
         page.Children.Add(_ui.Toggle("显示最近使用的应用", "最多 3 个未固定的最近应用。", _settings.DockShowRecents, v => _settings.DockShowRecents = v));
-        page.Children.Add(_ui.Toggle("显示「应用」入口", "在 Dock 上显示应用库入口。", _settings.DockShowAppsEntry, v => _settings.DockShowAppsEntry = v));
+        page.Children.Add(_ui.Toggle("显示「启动台」入口", "在 Dock 上显示全屏应用网格入口（搜索、翻页、回车启动）。", _settings.DockShowAppsEntry, v => _settings.DockShowAppsEntry = v));
         page.Children.Add(_ui.Toggle("显示下载文件夹入口", "在 Dock 上显示下载文件夹。", _settings.DockShowDownloads, v => _settings.DockShowDownloads = v));
         page.Children.Add(_ui.Toggle("显示回收站入口", "在 Dock 上显示回收站，可右键清空。", _settings.DockShowTrash, v => _settings.DockShowTrash = v));
         page.Children.Add(_ui.Toggle("显示未读徽标", "从窗口标题 (N) 解析未读数并显示在图标上。", _settings.DockBadges, v => _settings.DockBadges = v));
         page.Children.Add(_ui.Toggle("隐藏 Windows 任务栏", "Dock 运行时隐藏任务栏；退出或关闭 Dock 时恢复。", _settings.DockHideTaskbar, v => _settings.DockHideTaskbar = v));
 
-        page.Children.Add(_ui.Section("尺寸与间距"));
-        page.Children.Add(_ui.Slider("图标大小", 32, 80, _settings.DockIconSize, v => $"{v:0} DIP", v => _settings.DockIconSize = v));
-        page.Children.Add(_ui.Slider("放大倍率", 1.0, 2.2, _settings.DockMagnification, v => $"{v:0.00}×", v => _settings.DockMagnification = v));
-        page.Children.Add(_ui.Slider("放大影响范围", 50, 240, _settings.DockMagnificationRange, v => $"{v:0} DIP", v => _settings.DockMagnificationRange = v));
-        page.Children.Add(_ui.Slider("图标间距", 0, 24, _settings.DockIconSpacing, v => $"{v:0} DIP", v => _settings.DockIconSpacing = v));
-        page.Children.Add(_ui.Slider("底边距", 0, 40, _settings.DockBottomMargin, v => $"{v:0} DIP", v => _settings.DockBottomMargin = v));
-
-        page.Children.Add(_ui.Section("应用库与排序"));
+        page.Children.Add(_ui.Section("启动台与排序"));
         page.Children.Add(_ui.Buttons(
-            ("打开应用库…", () =>
+            ("打开启动台…", () =>
             {
-                var w = new WinIslands.UI.DockAppsWindow(
-                    new WinIslands.Services.SettingsService(_store), new WinIslands.Services.ThemeService());
+                var w = new LiquidWidget.DockSystem.UI.LaunchpadWindow(
+                    new LiquidWidget.DockSystem.Services.SettingsService(_store), new LiquidWidget.DockSystem.Services.ThemeService());
                 w.Show();
+                w.Activate();
+                w.FocusSearch();
             }),
             ("同步 Windows 任务栏固定顺序", () =>
             {
-                var pins = WinIslands.Services.WindowsTaskbarPins.ReadPinnedApps();
+                var pins = LiquidWidget.DockSystem.Services.WindowsTaskbarPins.ReadPinnedApps();
                 if (pins.Count == 0) return;
-                _settings.DockPinnedApps = WinIslands.Services.WindowsTaskbarPins.MergePinnedOrder(
+                _settings.DockPinnedApps = LiquidWidget.DockSystem.Services.WindowsTaskbarPins.MergePinnedOrder(
                     _settings.DockPinnedApps, pins, out _, out _);
                 _store.SaveSoon();
             })));
@@ -581,9 +630,12 @@ public sealed class ControlCenterWindow : Window
         page.Children.Add(_ui.Toggle("显示日期", "", _settings.MenuBarShowDate, v => _settings.MenuBarShowDate = v));
         page.Children.Add(_ui.Toggle("显示电量", "设备有电池时显示。", _settings.MenuBarShowBattery, v => _settings.MenuBarShowBattery = v));
         page.Children.Add(_ui.Toggle("显示网络状态", "", _settings.MenuBarShowNetwork, v => _settings.MenuBarShowNetwork = v));
+        page.Children.Add(_ui.Toggle("显示 CPU / 内存监视", "显示实时 CPU 与内存占用，点击查看磁盘、网络速率与运行时间。", _settings.MenuBarShowMonitor, v => _settings.MenuBarShowMonitor = v));
+        page.Children.Add(_ui.Toggle("显示天气", "显示缓存或自动刷新的城市温度，点击查看详情。", _settings.MenuBarShowWeather, v => _settings.MenuBarShowWeather = v));
+        page.Children.Add(_ui.Toggle("显示音量", "显示系统音量图标，点击展开控制中心与音量滑块。", _settings.MenuBarShowVolume, v => _settings.MenuBarShowVolume = v));
         page.Children.Add(_ui.Section("外观"));
         page.Children.Add(_ui.Toggle("纯色背景", "关闭全透明后生效，不使用半透明。", _settings.MenuBarSolid, v => _settings.MenuBarSolid = v));
-        page.Children.Add(_ui.Slider("菜单栏高度", 22, 40, _settings.MenuBarHeight, v => $"{v:0} DIP", v => _settings.MenuBarHeight = v));
+        page.Children.Add(_ui.Slider("菜单栏高度", 20, 40, _settings.MenuBarHeight, v => $"{v:0} DIP", v => _settings.MenuBarHeight = v));
         page.Children.Add(_ui.Slider("背景不透明度（关闭全透明后生效）", 0.2, 1.0, _settings.MenuBarOpacity, v => $"{v:0.00}", v => _settings.MenuBarOpacity = v));
         page.Children.Add(_ui.Note("菜单栏为灵动岛以外的新功能；右侧的后台应用 / 电池 / 网络 / 搜索 / 控制中心 / 日历都可以点击，菜单打开时悬停另一个菜单会切换过去。"));
         return page;
@@ -878,6 +930,17 @@ public sealed class ControlCenterWindow : Window
     {
         var page = NewPage("视觉搭配", "三套搭配的手感完全一致，只差反光强度与显现时机；换一套不会改动你另存的预设。");
 
+        page.Children.Add(WinUi.Label("主题模式", Palette));
+        var themeCombo = WinUi.Combo(
+            new[] { "深色（默认）", "浅色" },
+            _settings.IsLightTheme ? 1 : 0,
+            index => { if (!_syncing) ChooseTheme(index); },
+            Palette, 220);
+        System.Windows.Automation.AutomationProperties.SetName(themeCombo, "主题模式");
+        page.Children.Add(themeCombo);
+        page.Children.Add(WinUi.Hint("深色模式默认启用；切换后卡片、设置窗口、Dock、顶部菜单栏与弹出菜单立即跟随，不依赖 Windows 系统主题。", Palette));
+        page.Children.Add(WinUi.Hint("设置窗口使用独立的轻量玻璃材质，不受下方搭配、滑杆、染色与噪点 / 暗角 / 渐变影响。", Palette));
+
         page.Children.Add(WinUi.Label("视觉搭配", Palette));
         int styleIndex = !_settings.Custom && _settings.Style >= 1 && _settings.Style <= 3 ? _settings.Style - 1 : 0;
         _styleCombo = WinUi.Combo(
@@ -970,6 +1033,17 @@ public sealed class ControlCenterWindow : Window
         note.Margin = new Thickness(0, 14, 0, 0);
         page.Children.Add(note);
         return page;
+    }
+
+    /// <summary>切换应用级深/浅主题；立即保存触发 Dock/菜单栏刷新，并同步所有已打开卡片。</summary>
+    private void ChooseTheme(int index)
+    {
+        var theme = index == 1 ? "Light" : "Dark";
+        if (string.Equals(_settings.Theme, theme, StringComparison.OrdinalIgnoreCase)) return;
+        _settings.Theme = theme;
+        _store.SaveNow();
+        _manager.ApplyAppearance();
+        UpdateStatus(theme == "Light" ? "已切换为浅色模式" : "已切换为深色模式");
     }
 
     private void SetCustom(string key, double value)
@@ -1479,9 +1553,7 @@ public sealed class ControlCenterWindow : Window
 
     public void ApplyAppearance()
     {
-        _chrome.Glass.Material = GlassLook.Create(_settings);
-        _chrome.SetCornerRadius(_settings.CornerRadius);
-        _chrome.ApplyEffects();
+        _chrome.ApplyTheme(_settings);
         UpdateStatus();
     }
 

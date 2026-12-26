@@ -5,7 +5,7 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using Microsoft.Win32;
 
-namespace WinIslands.Services;
+namespace LiquidWidget.DockSystem.Services;
 
 /// <summary>Windows 任务栏固定项（只表示固定项；仅因运行而出现在任务栏上的窗口不在 Taskband 列表里）。</summary>
 public sealed record TaskbarPinInfo(string DisplayName, string? LaunchPath);

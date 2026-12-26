@@ -24,14 +24,15 @@ public sealed class GlassChrome
     private readonly Window _window;
     private readonly AppSettings _settings;
     private readonly Border _fallback;
+    private readonly bool _settingsSurface;
+    private bool _themeDark;
+    private readonly Border? _settingsEdge;
+    private readonly SolidColorBrush _themeSolidBrush;
+    private readonly SolidColorBrush _themeVeilBrush;
     private readonly DispatcherTimer _health;
-    private readonly DispatcherTimer _inkTimer;
     private readonly DispatcherTimer _autoTimer;
     private readonly double _radius;
     private bool _fallbackVisible;
-    private bool _lumaInitialized;
-    private double _lumaEma;
-    private DateTime _lastInkSwitch = DateTime.MinValue;
     private double _lastAutoLuma;
     private int _dynamicScore;
     private int _idleBase;
@@ -50,20 +51,30 @@ public sealed class GlassChrome
     private int _retryDelaySeconds = 2;
     private Color? _appliedAccent;
 
-    public GlassChrome(Window window, AppSettings settings, double radius = 28, Thickness? contentMargin = null)
+    public GlassChrome(Window window, AppSettings settings, double radius = 28, Thickness? contentMargin = null,
+        bool settingsSurface = false)
     {
         _window = window;
         _settings = settings;
         _radius = radius;
-        Ink = new InkPalette();
-        Glass = new LiquidGlassLayer { CornerRadius = radius, Material = GlassLook.Create(settings) };
+        _settingsSurface = settingsSurface;
+        _themeDark = !settings.IsLightTheme;
+        _themeSolidBrush = new SolidColorBrush(_themeDark
+            ? Color.FromRgb(0x1C, 0x1C, 0x1E)
+            : Color.FromRgb(0xF2, 0xF2, 0xF7));
+        var theme = _themeSolidBrush.Color;
+        _themeVeilBrush = new SolidColorBrush(Color.FromArgb(settingsSurface ? (byte)0x40 : (byte)0x66,
+            theme.R, theme.G, theme.B));
+        // 应用有明确的深/浅主题：墨色与色罩不再跟随壁纸亮度来回切换，保证整个界面一致。
+        Ink = new InkPalette(settings.IsLightTheme);
+        Glass = new LiquidGlassLayer { CornerRadius = radius, Material = MaterialFor(settings) };
         Glass.BackdropPatcher = PatchBackdrop;
 
         _fallback = new Border
         {
             CornerRadius = new CornerRadius(radius),
-            Background = new SolidColorBrush(Color.FromArgb(0xF2, 0x12, 0x15, 0x1C)),
-            BorderBrush = new SolidColorBrush(Color.FromArgb(0x30, 0xFF, 0xFF, 0xFF)),
+            Background = _themeSolidBrush,
+            BorderBrush = ThemeEdgeBrush(_themeDark, 0x30),
             BorderThickness = new Thickness(1),
             Visibility = Visibility.Collapsed,
         };
@@ -71,7 +82,7 @@ public sealed class GlassChrome
         Veil = new Border
         {
             CornerRadius = new CornerRadius(radius),
-            Background = Ink.FilmTop,
+            Background = _themeVeilBrush,
         };
 
         Content = new Grid { Margin = contentMargin ?? new Thickness(22, 20, 22, 20), Background = Brushes.Transparent };
@@ -87,6 +98,17 @@ public sealed class GlassChrome
         Root.Children.Add(_fxGradient);
         Root.Children.Add(_fxNoise);
         Root.Children.Add(_fxVignette);
+        if (settingsSurface)
+        {
+            _settingsEdge = new Border
+            {
+                CornerRadius = new CornerRadius(radius),
+                BorderBrush = ThemeEdgeBrush(_themeDark, 0x1A),
+                BorderThickness = new Thickness(1),
+                IsHitTestVisible = false,
+            };
+            Root.Children.Add(_settingsEdge);
+        }
         Root.Children.Add(Content);
         Core.Ink.SetPalette(Root, Ink);
         ApplyEffects();
@@ -94,11 +116,6 @@ public sealed class GlassChrome
         _health = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _health.Tick += (_, _) => SyncFailureState();
         _health.Start();
-
-        // 每 500ms 读一次背景亮度；带迟滞与冷却，避免动态壁纸下反复切墨色把界面重新渲染到 60fps。
-        _inkTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(500) };
-        _inkTimer.Tick += (_, _) => PollInk();
-        _inkTimer.Start();
 
         // 壁纸取色与动态画面自适应都放在 2.5s 这一档，避免逐帧改材质。
         _autoTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(2500) };
@@ -122,6 +139,15 @@ public sealed class GlassChrome
     /// <summary>窗口句柄就绪后调用：尝试排除抓屏并开启玻璃，失败则用不透明底。</summary>
     public void Activate(AppSettings settings)
     {
+        ApplyTheme(settings);
+        // 隐藏的卡片/设置窗口不抓屏、不跑背景定时器；重新显示时再恢复。
+        if (!_window.IsVisible)
+        {
+            Glass.IsActive = false;
+            return;
+        }
+        if (!_health.IsEnabled) _health.Start();
+        if (!_autoTimer.IsEnabled) _autoTimer.Start();
         var handle = new WindowInteropHelper(_window).Handle;
         if (handle == IntPtr.Zero) return;
 
@@ -136,15 +162,43 @@ public sealed class GlassChrome
 
     public void Apply(AppSettings settings)
     {
+        ApplyTheme(settings);
         _appliedTint = 0;
-        Glass.Material = GlassLook.Create(settings);
+        Glass.Material = MaterialFor(settings);
         ApplyEffects();
         Activate(settings);
+    }
+
+    private GlassMaterial MaterialFor(AppSettings settings) =>
+        _settingsSurface ? GlassLook.SettingsWindow() : GlassLook.Create(settings);
+
+    /// <summary>应用级深/浅主题：更新回退底板、色罩、窗沿与墨色，供已打开窗口即时刷新。</summary>
+    public void ApplyTheme(AppSettings settings)
+    {
+        _themeDark = !settings.IsLightTheme;
+        var theme = _themeDark
+            ? Color.FromRgb(0x1C, 0x1C, 0x1E)
+            : Color.FromRgb(0xF2, 0xF2, 0xF7);
+        _themeSolidBrush.Color = theme;
+        _themeVeilBrush.Color = Color.FromArgb(_settingsSurface ? (byte)0x40 : (byte)0x66,
+            theme.R, theme.G, theme.B);
+        _fallback.BorderBrush = ThemeEdgeBrush(_themeDark, 0x30);
+        if (_settingsEdge is not null) _settingsEdge.BorderBrush = ThemeEdgeBrush(_themeDark, 0x1A);
+        Ink.SetDarkInk(settings.IsLightTheme, animate: false);
+        UpdateVeil();
     }
 
     /// <summary>磨砂噪点 / 暗角 / 顶部渐变：都画在玻璃与内容之间，不进入合成器与金色哈希。</summary>
     public void ApplyEffects()
     {
+        if (_settingsSurface)
+        {
+            // 设置窗口的材质外观独立于「外观」页：不叠加用户设置的噪点、暗角与顶部渐变。
+            _fxGradient.Visibility = Visibility.Collapsed;
+            _fxNoise.Visibility = Visibility.Collapsed;
+            _fxVignette.Visibility = Visibility.Collapsed;
+            return;
+        }
         double gradient = Math.Clamp(_settings.GlassGradient, 0, 1);
         _fxGradient.Visibility = gradient > 0.01 ? Visibility.Visible : Visibility.Collapsed;
         if (gradient > 0.01)
@@ -216,7 +270,6 @@ public sealed class GlassChrome
         if (Glass.HasFailed)
         {
             SetFallback(true);
-            Ink.SetDarkInk(false);
 
             if (_settings.AutoRetryCapture)
             {
@@ -248,9 +301,11 @@ public sealed class GlassChrome
 
     public void SetCornerRadius(double radius)
     {
+        if (_settingsSurface) return;
         Glass.CornerRadius = radius;
         _fallback.CornerRadius = new CornerRadius(radius);
         Veil.CornerRadius = new CornerRadius(radius);
+        if (_settingsEdge is not null) _settingsEdge.CornerRadius = new CornerRadius(radius);
     }
 
     private void SetFallback(bool visible)
@@ -258,42 +313,23 @@ public sealed class GlassChrome
         if (_fallbackVisible == visible) return;
         _fallbackVisible = visible;
         _fallback.Visibility = visible ? Visibility.Visible : Visibility.Collapsed;
-        if (visible) Ink.SetDarkInk(false);
+        // 玻璃可用时在底层玻璃上盖主题色罩；玻璃关闭或失败时移除色罩，只露出不透明主题底板。
+        UpdateVeil();
+        Ink.SetDarkInk(!_themeDark, animate: false);
     }
 
-    private void PollInk()
-    {
-        if (!Glass.IsActive) return;
+    private void UpdateVeil() =>
+        Veil.Background = _fallbackVisible ? Brushes.Transparent : _themeVeilBrush;
 
-        double luma = Glass.BackdropLuminance;
-        if (double.IsNaN(luma)) return;
-
-        if (!_lumaInitialized)
-        {
-            _lumaInitialized = true;
-            _lumaEma = luma;
-            if (luma > 0.55) Ink.SetDarkInk(true, animate: false);
-            return;
-        }
-
-        // EMA 抹掉滚动内容/视频造成的抖动。
-        _lumaEma = _lumaEma * 0.75 + luma * 0.25;
-
-        if ((DateTime.UtcNow - _lastInkSwitch).TotalSeconds < 4) return;
-
-        // 迟滞区间 0.40–0.66：落在里面的画面不切换，避免明暗交界处闪烁。
-        bool wantDark = Ink.DarkInk ? _lumaEma > 0.40 : _lumaEma > 0.66;
-        if (wantDark == Ink.DarkInk) return;
-
-        _lastInkSwitch = DateTime.UtcNow;
-        Ink.SetDarkInk(wantDark);
-    }
+    private static SolidColorBrush ThemeEdgeBrush(bool dark, byte alpha) =>
+        new(dark
+            ? Color.FromArgb(alpha, 0xFF, 0xFF, 0xFF)
+            : Color.FromArgb(alpha, 0x3C, 0x3C, 0x43));
 
     public void Deactivate()
     {
         Lives.Remove(this);
         _health.Stop();
-        _inkTimer.Stop();
         _autoTimer.Stop();
         Glass.IsActive = false;
         var handle = new WindowInteropHelper(_window).Handle;
@@ -312,6 +348,7 @@ public sealed class GlassChrome
 
     private void ApplyAccent()
     {
+        if (_settingsSurface) return;
         if (!_settings.AccentFromWallpaper)
         {
             if (_appliedAccent is not null)
@@ -332,6 +369,7 @@ public sealed class GlassChrome
 
     private void ApplyBackdropTint()
     {
+        if (_settingsSurface) return;
         var material = Glass.Material;
         if (material is null) return;
 

@@ -3,9 +3,11 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Input;
-using WinIslands.Services;
+using System.Windows.Media;
+using LiquidWidget.Core;
+using LiquidWidget.DockSystem.Services;
 
-namespace WinIslands.UI;
+namespace LiquidWidget.DockSystem.UI;
 
 /// <summary>Dock 的「应用库」窗口：搜索开始菜单里的应用，双击 / 启动，或固定 / 取消固定到 Dock。</summary>
 public partial class DockAppsWindow : Window
@@ -27,8 +29,29 @@ public partial class DockAppsWindow : Window
     {
         _settings = settings;
         _theme = theme;
+        ApplyThemeResources();
         InitializeComponent();
+        ApplyThemeResources();
         Loaded += (_, _) => Load();
+        _settings.Changed += OnSettingsChanged;
+        Closed += (_, _) => _settings.Changed -= OnSettingsChanged;
+    }
+
+    private void OnSettingsChanged(object? sender, AppSettings settings) => ApplyThemeResources();
+
+    private void ApplyThemeResources()
+    {
+        var light = _settings.Current.IsLightTheme;
+        void Put(string key, Color color) => Resources[key] = new SolidColorBrush(color);
+        Put("AppsWindowBg", light ? Color.FromRgb(0xF2, 0xF2, 0xF7) : Color.FromRgb(0x1E, 0x1E, 0x24));
+        Put("AppsText", light ? Color.FromRgb(0x1D, 0x1D, 0x1F) : Color.FromRgb(0xFF, 0xFF, 0xFF));
+        Put("AppsMuted", light ? Color.FromRgb(0x6E, 0x6E, 0x73) : Color.FromRgb(0x9A, 0x9A, 0xA6));
+        Put("AppsFieldBg", light ? Color.FromRgb(0xFF, 0xFF, 0xFF) : Color.FromRgb(0x2A, 0x2A, 0x32));
+        Put("AppsFieldBorder", light ? Color.FromRgb(0xC6, 0xC6, 0xC8) : Color.FromRgb(0x3A, 0x3A, 0x44));
+        Put("AppsHoverBg", light ? Color.FromRgb(0xE5, 0xE5, 0xEA) : Color.FromArgb(0x22, 0xFF, 0xFF, 0xFF));
+        Put("AppsSelectedBg", light ? Color.FromRgb(0xCF, 0xE5, 0xFF) : Color.FromRgb(0x3A, 0x3A, 0x55));
+        Put("AppsAvatarBg", light ? Color.FromRgb(0xE5, 0xE5, 0xEA) : Color.FromRgb(0x3A, 0x3A, 0x44));
+        Put("AppsButtonBg", light ? Color.FromRgb(0xFF, 0xFF, 0xFF) : Color.FromRgb(0x2A, 0x2A, 0x32));
     }
 
     private void Load()

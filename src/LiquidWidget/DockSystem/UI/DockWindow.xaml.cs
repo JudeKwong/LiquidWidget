@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.InteropServices;
+using System.Threading.Tasks;
 using AppSettings = LiquidWidget.Core.AppSettings;
 using System.Windows;
 using System.Windows.Controls;
@@ -11,11 +12,11 @@ using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Threading;
 using LiquidGlass;
-using WinIslands.Services;
+using LiquidWidget.DockSystem.Services;
 using Color = System.Windows.Media.Color;
 using Point = System.Windows.Point;
 
-namespace WinIslands.UI;
+namespace LiquidWidget.DockSystem.UI;
 
 /// <summary>
 /// macOS 风格底部程序坞（Dock）窗口。
@@ -61,6 +62,7 @@ public partial class DockWindow : Window
 
     private List<DockAppItem> _items = new();
     private List<RunningAppInfo> _running = new();
+    private bool _refreshingRunning;
     private readonly List<DockIconVisual> _visuals = new();
     private readonly List<MenuGlass> _menuGlasses = new();
     private string _itemsSignature = string.Empty;
@@ -69,12 +71,15 @@ public partial class DockWindow : Window
     private double[] _centers = Array.Empty<double>();
     private double[] _scales = Array.Empty<double>();
     private double[] _targetScales = Array.Empty<double>();
+    private double[] _glows = Array.Empty<double>();
+    private double[] _targetGlows = Array.Empty<double>();
     private double[] _bounceStart = Array.Empty<double>();
 
     private double _iconSize = DockLayoutMath.DefaultIconSize;
     private double _spacing = DockLayoutMath.DefaultSpacing;
     private double _magnification = DockLayoutMath.DefaultMagnification;
     private double _magRange = DockLayoutMath.DefaultRange;
+    private string _effect = "Scale";
     private double _bottomMargin = DockLayoutMath.DefaultBottomMargin;
     private double _barHeight;
     private double _barRadius;
@@ -112,12 +117,13 @@ public partial class DockWindow : Window
     private bool _dragOutside;
     private Border? _dragRoot;
     private readonly Action? _openDockSettings;
-    private DockAppsWindow? _appsWindow;
+    private LaunchpadWindow? _launchpadWindow;
 
     private sealed class DockIconVisual
     {
         public Border Root = null!;
         public ScaleTransform Scale = null!;
+        public Border Halo = null!;
         public Ellipse Dot = null!;
     }
 
@@ -136,7 +142,7 @@ public partial class DockWindow : Window
         {
             if (_shown) KeepAboveTaskbar();
             if (_taskbarHiddenByUs) KeepTaskbarHidden();
-            RefreshRunningApps();
+            if (_shown || _showTarget > 0.0) RefreshRunningApps();
         };
 
         MouseMove += OnStageMouseMove;
@@ -334,9 +340,14 @@ public partial class DockWindow : Window
         var layoutChanged = Math.Abs(newIconSize - _iconSize) > 0.01
             || Math.Abs(newSpacing - _spacing) > 0.01
             || Math.Abs(newBottomMargin - _bottomMargin) > 0.01;
+        var newEffect = DockLayoutMath.NormalizeIconEffect(s.DockIconEffect);
+        var effectChanged = !string.Equals(newEffect, _effect, StringComparison.Ordinal);
         _iconSize = newIconSize;
         _spacing = newSpacing;
-        _magnification = _reduceMotion ? 1.0 : DockLayoutMath.NormalizeMagnification(s.DockMagnification);
+        _effect = newEffect;
+        _magnification = _reduceMotion || !DockLayoutMath.EffectScales(_effect)
+            ? 1.0
+            : DockLayoutMath.NormalizeMagnification(s.DockMagnification);
         _magRange = DockLayoutMath.NormalizeRange(s.DockMagnificationRange);
         _bottomMargin = newBottomMargin;
         _barHeight = _iconSize + 2.0 * BarPaddingY;
@@ -345,7 +356,7 @@ public partial class DockWindow : Window
         ApplyTaskbarSetting(s);
         PositionWindow(registerAppBar: !s.DockAutoHide && s.DockReserveSpace);
         ApplyTheme(s);
-        if (layoutChanged) _itemsSignature = string.Empty; // 图标盒子 / 间距变了：强制重建图标视觉
+        if (layoutChanged || effectChanged) _itemsSignature = string.Empty; // 图标盒子 / 效果变了：重建图标视觉
         RefreshRunningApps();
 
         if (initial)
@@ -441,11 +452,18 @@ public partial class DockWindow : Window
             : Color.FromArgb(0x30, 0, 0, 0));
         DockLabelText.Foreground = dark ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x1D, 0x1D, 0x1F));
 
+        // 运行指示点用中性色：深色 Dock 上是白点，浅色 Dock 上是深墨点；强调色只留给图标与选中态。
+        var indicator = dark ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x1D, 0x1D, 0x1F));
         foreach (var visual in _visuals)
-            visual.Dot.Fill = _theme.AccentBrush;
+        {
+            visual.Dot.Fill = indicator;
+            visual.Dot.Opacity = dark ? 0.94 : 0.78;
+        }
         foreach (var visual in _visuals)
             if (visual.Root.ContextMenu is ContextMenu menu)
                 GlassMenuStyler.ApplyColors(menu, dark);
+        if (DockBackdrop.ContextMenu is ContextMenu plateMenu)
+            GlassMenuStyler.ApplyColors(plateMenu, dark);
 
         try
         {
@@ -478,16 +496,7 @@ public partial class DockWindow : Window
 
     private bool IsDarkTheme()
     {
-        try
-        {
-            if (_theme.TextPrimary is SolidColorBrush b)
-            {
-                var c = b.Color;
-                return (0.299 * c.R + 0.587 * c.G + 0.114 * c.B) > 140.0;
-            }
-        }
-        catch { }
-        return true;
+        return !_settings.Current.IsLightTheme;
     }
 
     private void ResumeGlass()
@@ -500,26 +509,37 @@ public partial class DockWindow : Window
 
     // ── 应用列表 / 图标 ─────────────────────────────────────
 
-    private void RefreshRunningApps()
+    private async void RefreshRunningApps()
     {
-        if (!IsLoaded) return;
+        if (!IsLoaded || _refreshingRunning) return;
         if (_dragCandidate || _dragActive) return; // 拖拽中不重建（图标视觉与捕获状态会失效），松手后下一轮再刷新
-        try { _running = DockRunningApps.Enumerate(); }
-        catch { _running = new List<RunningAppInfo>(); }
+        _refreshingRunning = true;
+        try
+        {
+            List<RunningAppInfo> running;
+            try { running = await Task.Run(() => DockRunningApps.Enumerate()); }
+            catch { running = new List<RunningAppInfo>(); }
+            if (!IsLoaded) return;
+            _running = running;
 
-        var s = _settings.Current;
-        var items = DockEntryBuilder.Build(s.DockPinnedApps, _running, s.DockShowRunningApps,
-            s.DockRecentApps, s.DockShowRecents, 3);
-        if (s.DockShowAppsEntry)
-            items.Add(new DockAppItem("special:apps", null, "应用", false, false, IntPtr.Zero) { Kind = DockSlotKind.Apps });
-        if (s.DockShowDownloads)
-            items.Add(new DockAppItem("special:downloads", null, "下载", false, false, IntPtr.Zero) { Kind = DockSlotKind.Downloads });
-        if (s.DockShowTrash)
-            items.Add(new DockAppItem("special:trash", null, "回收站", false, false, IntPtr.Zero) { Kind = DockSlotKind.Trash });
-        var signature = BuildSignature(items);
-        if (signature == _itemsSignature) return;
-        _itemsSignature = signature;
-        RebuildItems(items);
+            var s = _settings.Current;
+            var items = DockEntryBuilder.Build(s.DockPinnedApps, _running, s.DockShowRunningApps,
+                s.DockRecentApps, s.DockShowRecents, 3);
+            if (s.DockShowAppsEntry)
+                items.Add(new DockAppItem("special:apps", null, "启动台", false, false, IntPtr.Zero) { Kind = DockSlotKind.Apps });
+            if (s.DockShowDownloads)
+                items.Add(new DockAppItem("special:downloads", null, "下载", false, false, IntPtr.Zero) { Kind = DockSlotKind.Downloads });
+            if (s.DockShowTrash)
+                items.Add(new DockAppItem("special:trash", null, "回收站", false, false, IntPtr.Zero) { Kind = DockSlotKind.Trash });
+            var signature = BuildSignature(items);
+            if (signature == _itemsSignature) return;
+            _itemsSignature = signature;
+            RebuildItems(items);
+        }
+        finally
+        {
+            _refreshingRunning = false;
+        }
     }
 
     private static string BuildSignature(List<DockAppItem> items)
@@ -552,6 +572,8 @@ public partial class DockWindow : Window
         var n = items.Count;
         _scales = new double[n];
         _targetScales = new double[n];
+        _glows = new double[n];
+        _targetGlows = new double[n];
         _baseCenters = new double[n];
         _centers = new double[n];
         _bounceStart = new double[n];
@@ -559,6 +581,8 @@ public partial class DockWindow : Window
         {
             _scales[i] = 1.0;
             _targetScales[i] = 1.0;
+            _glows[i] = 0.0;
+            _targetGlows[i] = 0.0;
             _bounceStart[i] = -1.0;
         }
 
@@ -578,6 +602,19 @@ public partial class DockWindow : Window
             root.RenderTransform = scale;
 
             var content = new Grid { Width = _iconSize, Height = _iconSize, Background = Brushes.Transparent };
+            var haloBrush = new RadialGradientBrush();
+            haloBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0xB8, 0xAA, 0xD8, 0xFF), 0.0));
+            haloBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0x48, 0xAA, 0xD8, 0xFF), 0.62));
+            haloBrush.GradientStops.Add(new GradientStop(Color.FromArgb(0x00, 0xAA, 0xD8, 0xFF), 1.0));
+            var halo = new Border
+            {
+                CornerRadius = new CornerRadius(Math.Max(8.0, _iconSize * 0.24)),
+                Margin = new Thickness(-5.0),
+                Background = haloBrush,
+                Opacity = 0.0,
+                IsHitTestVisible = false,
+            };
+            content.Children.Add(halo);
             var icon = item.Kind == DockSlotKind.App ? DockAppInfo.GetIcon(item.ExePath) : null;
             if (icon is not null)
             {
@@ -636,9 +673,10 @@ public partial class DockWindow : Window
 
             var dot = new Ellipse
             {
-                Width = 4.5,
-                Height = 4.5,
-                Fill = _theme.AccentBrush,
+                Width = 4.0,
+                Height = 4.0,
+                Fill = IsDarkTheme() ? Brushes.White : new SolidColorBrush(Color.FromRgb(0x1D, 0x1D, 0x1F)),
+                Opacity = IsDarkTheme() ? 0.94 : 0.78,
                 HorizontalAlignment = HorizontalAlignment.Center,
                 VerticalAlignment = VerticalAlignment.Bottom,
                 Margin = new Thickness(0, 0, 0, -5.0),
@@ -680,7 +718,7 @@ public partial class DockWindow : Window
             root.ContextMenu = BuildContextMenu(item);
 
             Stage.Children.Add(root);
-            _visuals.Add(new DockIconVisual { Root = root, Scale = scale, Dot = dot });
+            _visuals.Add(new DockIconVisual { Root = root, Scale = scale, Halo = halo, Dot = dot });
         }
 
         DockBackdrop.ContextMenu = BuildPlateMenu();
@@ -715,9 +753,9 @@ public partial class DockWindow : Window
             switch (item.Kind)
             {
                 case DockSlotKind.Apps:
-                    Add("打开应用库", OpenAppsLibrary);
+                    Add("打开启动台", OpenAppsLibrary);
                     menu.Items.Add(new Separator());
-                    Add("Dock 设置…", () => _openDockSettings?.Invoke());
+                    Add("设置", () => _openDockSettings?.Invoke());
                     break;
                 case DockSlotKind.Downloads:
                     Add("打开下载文件夹", OpenDownloads);
@@ -798,7 +836,7 @@ public partial class DockWindow : Window
             Add("在资源管理器中显示", () => RevealInExplorer(item.ExePath));
 
         menu.Items.Add(new Separator());
-        Add("Dock 设置…", () => _openDockSettings?.Invoke());
+        Add("设置", () => _openDockSettings?.Invoke());
 
         if (item.IsRunning && windows.Count > 0)
         {
@@ -836,17 +874,17 @@ public partial class DockWindow : Window
         }
 
         Check("显示最近使用的应用", s => s.DockShowRecents, s => s.DockShowRecents = !s.DockShowRecents);
-        Check("显示「应用」入口", s => s.DockShowAppsEntry, s => s.DockShowAppsEntry = !s.DockShowAppsEntry);
+        Check("显示「启动台」入口", s => s.DockShowAppsEntry, s => s.DockShowAppsEntry = !s.DockShowAppsEntry);
         Check("显示下载文件夹", s => s.DockShowDownloads, s => s.DockShowDownloads = !s.DockShowDownloads);
         Check("显示回收站", s => s.DockShowTrash, s => s.DockShowTrash = !s.DockShowTrash);
         Check("显示未读徽标", s => s.DockBadges, s => s.DockBadges = !s.DockBadges);
         Check("隐藏 Windows 任务栏", s => s.DockHideTaskbar, s => s.DockHideTaskbar = !s.DockHideTaskbar);
 
         menu.Items.Add(new Separator());
-        var apps = new MenuItem { Header = "应用库…" };
+        var apps = new MenuItem { Header = "启动台…" };
         apps.Click += (_, _) => OpenAppsLibrary();
         menu.Items.Add(apps);
-        var settings = new MenuItem { Header = "Dock 设置…" };
+        var settings = new MenuItem { Header = "设置" };
         settings.Click += (_, _) => _openDockSettings?.Invoke();
         menu.Items.Add(settings);
 
@@ -857,7 +895,7 @@ public partial class DockWindow : Window
     {
         var result = MessageBox.Show(
             $"关闭「{item.Name}」的这个窗口？\n\n将向窗口发送正常关闭请求（等价于点关闭按钮），不会强制结束进程。",
-            "WinIslands Dock", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            "LiquidWidget Dock", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (result == MessageBoxResult.Yes) DockAppLauncher.CloseWindow(handle);
     }
 
@@ -865,7 +903,7 @@ public partial class DockWindow : Window
     {
         var result = MessageBox.Show(
             $"退出「{item.Name}」？\n\n将向它的 {windows.Count} 个窗口发送正常关闭请求；不会强制结束进程。",
-            "WinIslands Dock", MessageBoxButton.YesNo, MessageBoxImage.Question);
+            "LiquidWidget Dock", MessageBoxButton.YesNo, MessageBoxImage.Question);
         if (result == MessageBoxResult.Yes) DockAppLauncher.CloseAll(windows);
     }
 
@@ -893,7 +931,7 @@ public partial class DockWindow : Window
 
     private void EmptyRecycleBin()
     {
-        var result = MessageBox.Show("确定要清空回收站吗？此操作不可撤销。", "WinIslands Dock",
+        var result = MessageBox.Show("确定要清空回收站吗？此操作不可撤销。", "LiquidWidget Dock",
             MessageBoxButton.YesNo, MessageBoxImage.Warning);
         if (result != MessageBoxResult.Yes) return;
         try { SHEmptyRecycleBinW(IntPtr.Zero, null, 0x1 | 0x2 | 0x4); }
@@ -904,15 +942,18 @@ public partial class DockWindow : Window
     {
         try
         {
-            if (_appsWindow is { IsLoaded: true })
+            if (_launchpadWindow is { IsLoaded: true })
             {
-                _appsWindow.Activate();
+                _launchpadWindow.Activate();
+                _launchpadWindow.FocusSearch();
                 return;
             }
-            var window = new DockAppsWindow(_settings, _theme);
-            _appsWindow = window;
-            window.Closed += (_, _) => { if (ReferenceEquals(_appsWindow, window)) _appsWindow = null; };
+            var window = new LaunchpadWindow(_settings, _theme);
+            _launchpadWindow = window;
+            window.Closed += (_, _) => { if (ReferenceEquals(_launchpadWindow, window)) _launchpadWindow = null; };
             window.Show();
+            window.Activate();
+            window.FocusSearch();
         }
         catch (Exception ex) { AppLogger.Error("Open dock apps library failed", ex); }
     }
@@ -1244,6 +1285,7 @@ public partial class DockWindow : Window
         _pointerInside = false;
         _pointerX = double.NaN;
         ResumeGlass();
+        RefreshRunningApps();
         EnsureFrameLoop();
         KeepAboveTaskbar();
     }
@@ -1298,7 +1340,7 @@ public partial class DockWindow : Window
         // 自动隐藏 / 常驻切换的滑入滑出
         if (Math.Abs(_showProgress - _showTarget) > 0.0005)
         {
-            var kShow = 1.0 - Math.Exp(-dt * 16.0);
+            var kShow = 1.0 - Math.Exp(-dt * 20.0);
             _showProgress += (_showTarget - _showProgress) * kShow;
             if (Math.Abs(_showProgress - _showTarget) <= 0.002) _showProgress = _showTarget;
             moving = true;
@@ -1311,20 +1353,36 @@ public partial class DockWindow : Window
         var n = _visuals.Count;
         if (n > 0)
         {
+            var scalesOn = DockLayoutMath.EffectScales(_effect);
+            var effectsOn = DockLayoutMath.EffectLights(_effect) || DockLayoutMath.EffectSelects(_effect);
             var hoverActive = _shown && _pointerInside && _showProgress > 0.35
-                && double.IsFinite(_pointerX) && !_reduceMotion && _magnification > 1.0001;
+                && double.IsFinite(_pointerX) && !_reduceMotion
+                && (scalesOn ? _magnification > 1.0001 : effectsOn);
             if (hoverActive)
             {
                 if (_baseCenters.Length != n)
                     _baseCenters = DockLayoutMath.ComputeBaseCenters(n, WindowWidth, _iconSize, _spacing);
-                _targetScales = DockLayoutMath.ComputeScaleTargets(_baseCenters, _pointerX, _magRange, _magnification);
+                if (_targetScales.Length != n) _targetScales = new double[n];
+                if (_targetGlows.Length != n) _targetGlows = new double[n];
+                if (scalesOn)
+                    DockLayoutMath.FillScaleTargets(_baseCenters, _pointerX, _magRange, _magnification, _targetScales);
+                else
+                    for (var i = 0; i < n; i++) _targetScales[i] = 1.0;
+                for (var i = 0; i < n; i++)
+                {
+                    if (!effectsOn) { _targetGlows[i] = 0.0; continue; }
+                    var distance = Math.Abs(_pointerX - _baseCenters[i]);
+                    _targetGlows[i] = Math.Clamp((DockLayoutMath.ScaleForDistance(distance, _magRange, 1.6) - 1.0) / 0.6, 0, 1);
+                }
             }
             else
             {
                 for (var i = 0; i < n; i++) _targetScales[i] = 1.0;
+                for (var i = 0; i < n; i++) _targetGlows[i] = 0.0;
             }
 
-            var k = 1.0 - Math.Exp(-dt * 16.0);
+            // 更快跟手但仍连续：约 50ms 时间常数，避免旧值带来的拖尾/掉队感。
+            var k = 1.0 - Math.Exp(-dt * 20.0);
             for (var i = 0; i < n; i++)
             {
                 var delta = _targetScales[i] - _scales[i];
@@ -1334,6 +1392,14 @@ public partial class DockWindow : Window
                     moving = true;
                 }
                 else _scales[i] = _targetScales[i];
+
+                var glowDelta = _targetGlows[i] - _glows[i];
+                if (Math.Abs(glowDelta) > 0.002)
+                {
+                    _glows[i] += glowDelta * k;
+                    moving = true;
+                }
+                else _glows[i] = _targetGlows[i];
 
                 if (_bounceStart[i] >= 0.0)
                 {
@@ -1381,7 +1447,8 @@ public partial class DockWindow : Window
         DockBackdrop.CornerRadius = new CornerRadius(_barRadius);
         if (_glassEnabled) DockGlass.CornerRadius = _barRadius;
 
-        _centers = DockLayoutMath.ComputeCenters(_scales, barLeft, _iconSize, _spacing);
+        if (_centers.Length != n) _centers = new double[n];
+        DockLayoutMath.FillCenters(_scales, barLeft, _iconSize, _spacing, DockLayoutMath.BarPaddingX, _centers);
         var now = _clock.Elapsed.TotalSeconds;
         for (var i = 0; i < n; i++)
         {
@@ -1413,6 +1480,7 @@ public partial class DockWindow : Window
             Canvas.SetLeft(v.Root, _centers[i] - _iconSize / 2.0);
             Canvas.SetTop(v.Root, baseline - _iconSize - bounce);
             v.Scale.ScaleX = v.Scale.ScaleY = _scales[i];
+            v.Halo.Opacity = i < _glows.Length ? Math.Clamp(_glows[i] * 0.9, 0, 1) : 0.0;
             if (i < _items.Count)
                 v.Dot.Visibility = _items[i].IsRunning ? Visibility.Visible : Visibility.Collapsed;
         }

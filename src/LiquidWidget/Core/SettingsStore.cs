@@ -31,10 +31,21 @@ public sealed class SettingsStore
         };
     }
 
-    public static string FolderPath { get; } = Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Liquid Widget");
+    public static string FolderPath { get; } = ResolveFolderPath();
 
     public static string FilePath { get; } = Path.Combine(FolderPath, "settings.json");
+
+    /// <summary>测试/并行验收可用 LIQUIDWIDGET_SETTINGS_DIR 指定独立配置目录，不触碰用户的 settings.json。</summary>
+    private static string ResolveFolderPath()
+    {
+        try
+        {
+            var overridden = Environment.GetEnvironmentVariable("LIQUIDWIDGET_SETTINGS_DIR");
+            if (!string.IsNullOrWhiteSpace(overridden)) return Path.GetFullPath(overridden);
+        }
+        catch { /* 环境变量无效时回退到用户配置目录 */ }
+        return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Liquid Widget");
+    }
 
     public AppSettings Settings { get; private set; } = new();
 

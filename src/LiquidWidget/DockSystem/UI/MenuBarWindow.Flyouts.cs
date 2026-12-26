@@ -10,9 +10,9 @@ using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
-using WinIslands.Services;
+using LiquidWidget.DockSystem.Services;
 
-namespace WinIslands.UI;
+namespace LiquidWidget.DockSystem.UI;
 
 /// <summary>
 /// 菜单栏右侧状态项的可点击面板：后台应用（后台窗口列表）、电池、网络、搜索、控制中心、日历。
@@ -22,7 +22,9 @@ namespace WinIslands.UI;
 public partial class MenuBarWindow
 {
     private ContextMenu? _calendarMenu, _batteryMenu, _networkMenu, _controlCenterMenu, _backgroundAppsMenu;
+    private ContextMenu? _monitorMenu, _weatherMenu;
     private MenuItem? _calendarHost, _batteryHost, _networkHost, _controlCenterHost, _backgroundAppsHost;
+    private MenuItem? _monitorHost, _weatherHost;
     private DockAppsWindow? _searchWindow;
 
     private bool IsZh => (Localization.CurrentLanguage ?? "zh-CN").StartsWith("zh", StringComparison.OrdinalIgnoreCase);
@@ -390,6 +392,71 @@ public partial class MenuBarWindow
         return root;
     }
 
+    // ── CPU / 内存监视（MyDockFinder 状态项） ────────────────────
+
+    private void MonitorButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button b) ShowFlyout(ref _monitorMenu, ref _monitorHost, b, BuildMonitorContent);
+    }
+
+    private static string FormatRate(double bytesPerSecond) => bytesPerSecond >= 1048576
+        ? $"{bytesPerSecond / 1048576:0.0} MB/s"
+        : bytesPerSecond >= 1024 ? $"{bytesPerSecond / 1024:0} KB/s" : $"{bytesPerSecond:0} B/s";
+
+    private FrameworkElement BuildMonitorContent()
+    {
+        var root = new StackPanel { Width = 278 };
+        root.Children.Add(FlyLabel(IsZh ? "系统监视" : "System monitor", 13.5, true));
+        var sample = _lastSample;
+        root.Children.Add(FlyLabel($"CPU：{sample.Cpu * 100:0}%   ·   {(IsZh ? "内存" : "Memory")}：{sample.Memory * 100:0}%", 12.5));
+        root.Children.Add(FlyLabel($"{(IsZh ? "系统盘" : "System disk")}：{sample.Disk * 100:0}%", 12));
+        root.Children.Add(FlyLabel($"{(IsZh ? "网络" : "Network")}  ↓ {FormatRate(sample.NetDownBytesPerSecond)}  ↑ {FormatRate(sample.NetUpBytesPerSecond)}", 12, false, 0.82));
+        root.Children.Add(FlyLabel($"{(IsZh ? "已运行" : "Uptime")} {TimeSpan.FromSeconds(sample.UptimeSeconds):d\\d\\ hh\\:mm}", 11.5, false, 0.65));
+        root.Children.Add(FlyButton(IsZh ? "打开任务管理器" : "Task Manager", () => LaunchTool("taskmgr.exe")));
+        root.Children.Add(FlyButton(IsZh ? "打开 Windows 任务管理器性能页" : "Open Windows performance", () => LaunchTool("taskmgr.exe /7")));
+        return root;
+    }
+
+    // ── 天气状态项（复用 AppSettings.Weather 缓存，后台刷新） ──────
+
+    private void WeatherButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button b) ShowFlyout(ref _weatherMenu, ref _weatherHost, b, BuildWeatherContent);
+    }
+
+    private FrameworkElement BuildWeatherContent()
+    {
+        var root = new StackPanel { Width = 268 };
+        root.Children.Add(FlyLabel(IsZh ? "天气" : "Weather", 13.5, true));
+        var w = _settings.Current.Weather;
+        if (w is null)
+        {
+            root.Children.Add(FlyLabel(IsZh ? "正在获取天气…" : "Fetching weather…", 12, false, 0.7));
+            if (!_weatherLoading)
+            {
+                _weatherRefreshAt = DateTime.MinValue;
+                _weatherLoading = true;
+                _ = RefreshWeatherAsync();
+            }
+            return root;
+        }
+        root.Children.Add(FlyLabel(string.IsNullOrWhiteSpace(w.Label) ? _settings.Current.City : w.Label, 12, false, 0.75));
+        root.Children.Add(FlyLabel($"{w.Temperature:0}°C  ·  {(IsZh ? "体感" : "Feels")} {w.Apparent:0}°C", 18, true));
+        root.Children.Add(FlyLabel($"{(IsZh ? "高" : "H")} {w.High:0}°  {(IsZh ? "低" : "L")} {w.Low:0}°  ·  {(IsZh ? "湿度" : "Humidity")} {w.Humidity:0}%", 12));
+        root.Children.Add(FlyLabel($"{(IsZh ? "风" : "Wind")} {w.Wind:0} km/h{(w.Aqi > 0 ? $"  ·  AQI {w.Aqi} {w.AqiLabel}" : "")}", 12, false, 0.82));
+        root.Children.Add(FlyLabel($"{(IsZh ? "更新" : "Updated")} {w.UpdatedAt}", 11, false, 0.55));
+        root.Children.Add(FlyButton(IsZh ? "立即刷新" : "Refresh", () =>
+        {
+            _weatherRefreshAt = DateTime.MinValue;
+            if (!_weatherLoading) { _weatherLoading = true; _ = RefreshWeatherAsync(); }
+        }));
+        return root;
+    }
+
+    // ── 系统音量状态项 ──────────────────────────────────────────
+
+    private void VolumeButton_Click(object sender, RoutedEventArgs e) => ControlCenterButton_Click(sender, e);
+
     // ── 后台应用（托盘位置） ─────────────────────────────────────
 
     private void BackgroundAppsButton_Click(object sender, RoutedEventArgs e)
@@ -399,7 +466,7 @@ public partial class MenuBarWindow
 
     private FrameworkElement BuildBackgroundAppsContent()
     {
-        var root = new StackPanel { Width = 330 };
+        var root = new StackPanel { Width = 370 };
         root.Children.Add(FlyLabel(IsZh ? "后台应用" : "Background apps", 13.5, true));
 
         List<RunningAppInfo> running;
@@ -408,13 +475,14 @@ public partial class MenuBarWindow
         var shown = 0;
         foreach (var app in running)
         {
+            var icon = DockAppInfo.GetIcon(app.ExePath);
             foreach (var window in app.Windows)
             {
                 if (shown >= 16) break;
                 var title = string.IsNullOrWhiteSpace(window.Title) ? app.Name : window.Title;
                 if (title.Length > 46) title = title[..45] + "…";
                 var handle = window.Handle;
-                root.Children.Add(FlyButton($"{app.Name} — {title}", () =>
+                root.Children.Add(FlyAppButton(app.Name, title, icon, () =>
                 {
                     DockAppLauncher.ActivateWindow(handle);
                     if (_backgroundAppsMenu is { } menu) menu.IsOpen = false;
@@ -426,6 +494,101 @@ public partial class MenuBarWindow
         if (shown == 0)
             root.Children.Add(FlyLabel(IsZh ? "没有正在运行的应用窗口。" : "No app windows are running.", 12, false, 0.7));
         return root;
+    }
+
+    private Button FlyAppButton(string appName, string title, ImageSource? icon, Action click)
+    {
+        var panel = new Grid { Width = 320 };
+        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(30) });
+        panel.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+
+        FrameworkElement iconVisual;
+        if (icon is not null)
+        {
+            iconVisual = new Image
+            {
+                Source = icon,
+                Width = 24,
+                Height = 24,
+                Stretch = Stretch.Uniform,
+                VerticalAlignment = VerticalAlignment.Center,
+            };
+        }
+        else
+        {
+            var initial = string.IsNullOrWhiteSpace(appName) ? "?" : appName[..1].ToUpperInvariant();
+            iconVisual = new Border
+            {
+                Width = 24, Height = 24,
+                CornerRadius = new CornerRadius(6),
+                Background = new SolidColorBrush(Color.FromArgb(0x28, 0x80, 0x80, 0x80)),
+                VerticalAlignment = VerticalAlignment.Center,
+                Child = new TextBlock
+                {
+                    Text = initial,
+                    FontSize = 12.5,
+                    FontWeight = FontWeights.SemiBold,
+                    Foreground = _textBrush,
+                    HorizontalAlignment = HorizontalAlignment.Center,
+                    VerticalAlignment = VerticalAlignment.Center,
+                },
+            };
+        }
+        Grid.SetColumn(iconVisual, 0);
+        panel.Children.Add(iconVisual);
+
+        var textPanel = new StackPanel { Margin = new Thickness(8, 0, 0, 0), VerticalAlignment = VerticalAlignment.Center };
+        textPanel.Children.Add(new TextBlock
+        {
+            Text = appName,
+            FontSize = 11,
+            Foreground = _textBrush,
+            Opacity = 0.68,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 278,
+        });
+        textPanel.Children.Add(new TextBlock
+        {
+            Text = title,
+            FontSize = 12.5,
+            Foreground = _textBrush,
+            TextTrimming = TextTrimming.CharacterEllipsis,
+            MaxWidth = 278,
+        });
+        Grid.SetColumn(textPanel, 1);
+        panel.Children.Add(textPanel);
+
+        var button = new Button
+        {
+            Content = panel,
+            Style = (Style)FindResource("MenuBarButton"),
+            Foreground = _textBrush,
+            Padding = new Thickness(8, 6, 10, 6),
+            HorizontalAlignment = HorizontalAlignment.Stretch,
+            HorizontalContentAlignment = HorizontalAlignment.Left,
+            Margin = new Thickness(0, 2, 0, 2),
+            Cursor = Cursors.Hand,
+            Focusable = false,
+            ToolTip = appName,
+        };
+        button.Click += (_, _) => click();
+        return button;
+    }
+
+    /// <summary>诊断用：构建后台应用列表并统计软件图标/条目数量（不依赖真实弹出菜单）。</summary>
+    internal string ProbeBackgroundApps()
+    {
+        var content = BuildBackgroundAppsContent();
+        int buttons = 0, images = 0;
+        void Walk(DependencyObject d)
+        {
+            if (d is Button) buttons++;
+            if (d is Image) images++;
+            foreach (var child in LogicalTreeHelper.GetChildren(d))
+                if (child is DependencyObject dd) Walk(dd);
+        }
+        Walk(content);
+        return $"buttons={buttons} images={images}";
     }
 
     // ── 搜索（打开应用库窗口） ───────────────────────────────────

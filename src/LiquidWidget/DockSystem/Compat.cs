@@ -4,7 +4,7 @@ using System.Windows;
 using System.Windows.Media;
 using LiquidWidget.Core;
 
-namespace WinIslands.Services
+namespace LiquidWidget.DockSystem.Services
 {
     /// <summary>Dock / 菜单栏迁移代码的设置适配层：读写 LiquidWidget 的同一份 settings.json。</summary>
     public sealed class SettingsService
@@ -77,7 +77,7 @@ namespace WinIslands.Services
     }
 }
 
-namespace WinIslands.UI
+namespace LiquidWidget.DockSystem.UI
 {
     /// <summary>语言适配：LiquidWidget 仅中文界面。</summary>
     public static class Localization

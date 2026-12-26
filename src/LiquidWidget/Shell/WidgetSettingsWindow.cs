@@ -78,6 +78,9 @@ public sealed class WidgetSettingsWindow : Window
 
     private InkPalette Palette => _chrome.Ink;
 
+    /// <summary>主窗口切换深浅主题时，同步刷新已经打开的单卡设置窗口。</summary>
+    public void ApplyAppearance() => _chrome.Apply(_settings);
+
     private UIElement BuildHeader()
     {
         var grid = new Grid { Height = 38, Background = Brushes.Transparent };

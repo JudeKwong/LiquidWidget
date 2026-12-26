@@ -2,7 +2,7 @@ using System;
 using System.Runtime.InteropServices;
 using System.Windows;
 
-namespace WinIslands.UI;
+namespace LiquidWidget.DockSystem.UI;
 
 /// <summary>
 /// 把窗口注册为 Windows AppBar（SHAppBarMessage），让最大化窗口避开它：

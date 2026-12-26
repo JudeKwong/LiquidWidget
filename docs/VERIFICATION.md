@@ -346,6 +346,47 @@ beta 目录在正式版发布后删除。
 - `--slot <名字>`：自检用独立单实例名，可与正在运行的主实例并行；本次用它避开用户已启动的 1.0.5-beta1 实例
 - 同步把 `Program.VersionText` 从 1.0.4 修正为 1.0.5beta1（与 csproj / CHANGELOG 一致）
 
+## 1.0.5beta2 · MyDockFinder 对照与 WinIslands 设置背景
+
+### 反编译证据
+
+- 对象：Steam 版 MyDockFinder `Dock_64.exe` 1.19.1.0，SHA-256 `F7CC483E…E734FF`；另存隔离副本到 `%TEMP%\mdf-analysis`
+- 隔离副本启动后枚举到 `MyDockAPP`（2560×269）与 `MyFinderApp`（2560×24，窗口高 24）等类窗口
+- 使用 angr 10.0.10 + Capstone 反编译并交叉核对 MyDock 创建函数 `0x118a20`、WndProc `0x106130`、鼠标分派 `0x101f40/0xfd300/0xfd5e0/0xefd90`、Ico_Big_scale/Ico_Small_scale/DrawBg_Theme/DrawBg_Com 线程入口、MyFinder 创建函数 `0x23bf70` 与 WndProc `0x229060`
+- 直接恢复的配置默认值：图标 45、最大 128、间距 3、底边距 -5、菜单栏高度 24；方法级证据与未还原边界写入 [MYDOCKFINDER-REVERSE-ENGINEERING.md](MYDOCKFINDER-REVERSE-ENGINEERING.md)
+
+### 构建与纯逻辑探针
+
+| 检查 | 结果 |
+| --- | --- |
+| Release 构建 | 0 错误；仅保留既有的 2 个 `QuickSwitchService` 未使用字段警告 |
+| `--selftest` | `09268A4D…53B7FB`，SELFTEST OK（渲染公式未改） |
+| 默认尺寸组 | 45 / 128/45 / 144 / 3 / -5 / 菜单栏 24 全部通过 |
+| 旧设置迁移 | 只有尺寸组五项均为旧默认值才迁移；自定义值（图标 60、倍率 1.55 等）保持不变；旧菜单栏 28 → 24 |
+| 放大曲线 | 指针中心 = 128/45，边缘 = 1，中点介于两者；18 个图标的基准槽位与放大后中心顺序都不重叠 |
+| 窗口高度 | 45/最大倍率/-5 时为 191 DIP（另加 4 DIP 窗口余量），给 128px 放大图标上方留出气泡标签区 |
+
+### 隔离 UI 自检
+
+设置 `LIQUIDWIDGET_SETTINGS_DIR` 指向临时目录（不改用户 `settings.json`），运行：
+
+```powershell
+LiquidWidget.exe --diagnose out\dockmenu --slot docktest
+LiquidWidget.exe --diagnose out\dockmenu-page5 --slot dockpage5 --page 5
+LiquidWidget.exe --diagnose out\dockmenu-page6 --slot dockpage6 --page 6
+```
+
+| 项 | 结果 |
+| --- | --- |
+| 可见窗口 | DockWindow 2560×195 @ (0,1192)；MenuBarWindow 2560×24 @ (0,0)；ControlCenterWindow 800×730 |
+| `CLIPPED` | Dock 页、菜单栏页与总览均为 0 |
+| Dock 图标 | 18 个槽位：45×45，间距 3+，运行中图标下 4px 白色圆点；第 8 个图标可见 45×45 基准态 |
+| Dock 负边距 | UI dump 中 DockBackdrop 底部有 5px 标为 `outside`，这是 `edgedistance=-5` 的有意裁切，不是布局溢出；工作区预留仍按胶囊高度 68 DIP |
+| 菜单栏 | 24px 高；左侧 Viewbox 14×16 自绘标志 + 「访达」+ 原生 文件/编辑/查看/窗口/帮助；右侧出现「中」输入法项、后台应用、电池/网络折叠、搜索、控制中心、日期、时间，均未裁切 |
+| 设置窗口背景 | 渲染图四角为透明圆角（24px），内部为不透明合成；玻璃启用时是抓屏 + 25% `#1C1C1E` 色罩，关闭/失败代码路径为 `#1C1C1E` 不透明底板；与 WinIslands `WindowBgBrush` 配色一致 |
+
+未在本轮实机验证：鼠标真实悬停时 128px 放大的完整逐帧手感、输入法按钮在只有一种输入语言时的实际切换结果、以及玻璃关闭/失败时切换背景的肉眼截图（由代码路径和渲染像素间接确认）。
+
 ### 1.0.5beta1 设置内容改版（WinIsland 表单控件）
 
 - 新增 `Shell/WinUi.cs`：照搬 WinIsland `SettingsWindow.xaml` 的控件样式（CheckBox 18×18 / 圆角 6 / 1.2 边框 / 强调色勾、Slider 4px 轨道 + 14px 拇指、TextBox 圆角 9、Button 圆角 10、ComboBox + 圆角弹出列表），颜色走 `InkPalette` 新增的 Field / FieldBorder / Hover / Card / OnAccent 与 `WinUi.Install` 的画刷键
@@ -354,3 +395,129 @@ beta 目录在正式版发布后删除。
 - 每张卡片自己的设置窗口：尺寸 `GlassSegmented` → `WinUi.Combo`；重置位置 / 隐藏 / 恢复默认高度 / 关闭 → `WinUi.Button`；专属项通过 SettingsUi 自动获得同一套样式
 - 修复：把 InkPalette 画刷直接塞进 ResourceDictionary 会被 WPF 冻结，导致墨色切换报只读异常；改为放克隆副本并在 `Ink.Changed` 时整体换新
 - 验证：`--diagnose --slot`（UiDump 深度 14 → 26，否则看不到控件）逐页：布局页 3 复选框 / 1 下拉；外观页 5 复选框 / 10 滑杆 / 2 下拉；全部 `CLIPPED` = 0。UI Automation 枚举设置窗口：25 个 CheckBox（全部卡片名）、搜索 Edit、按钮；窗口 800×730
+
+## 1.0.5beta2 打包与本地发布核对
+
+- 版本号按迭代规则从 1.0.5beta1 递增为 **1.0.5beta2**：`Program.VersionText=1.0.5beta2`；csproj 的 NuGet `Version=1.0.5-beta2`（SemVer 要求），`InformationalVersion=1.0.5beta2`、`AssemblyVersion/FileVersion=1.0.5.2`
+- `dotnet build LiquidWidget.sln -c Release`：0 错误，2 条既有 `QuickSwitchService` 未使用字段警告
+- `dotnet publish src\LiquidWidget\LiquidWidget.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true -o build\publish-1.0.5beta2-x64`：成功（同一 2 条警告）；暂存目录复制完成后已删除
+- 本地最小产物：`releases\1.0.5beta2\LiquidWidget-1.0.5beta2-windows-x64-portable\LiquidWidget-1.0.5beta2-windows-x64-portable.exe`
+- 产物大小：**73,162,524 B**；ProductVersion=`1.0.5beta2`，FileVersion=`1.0.5.2`；SHA-256=`8541232DCCCCDE4139730C90D34EFBBBA0CC2C37FE2C4BDE2A65C4E4919D6B1C`
+- 最终单文件 `--selftest`：`09268A4D…53B7FB`，SELFTEST OK
+- 最终单文件隔离 `--diagnose`（`--slot releasebeta2`，配置目录走 `LIQUIDWIDGET_SETTINGS_DIR` 临时目录）：退出码 0，3 个可见窗口（Dock 2560×195、MenuBar 2560×24、ControlCenter 800×730），`CLIPPED=0`；临时自检目录已删除
+- 文件管理核对：`releases\1.0.5beta2\` 下只有上述 1 个 exe，无旧 exe、安装包、压缩包、日志、配置、校验文件或临时文件；beta 版不上传远端
+- 用户正在运行的 `1.0.5beta1` 实例（从 `releases\1.0.5beta1` 启动）未结束、未覆盖、未删除任何文件；其目录保持原样
+
+## 1.0.5beta3 品牌统一与本地发布核对
+
+- Dock / 顶部菜单栏对外文案全部改为 LiquidWidget：窗口标题 `LiquidWidget Dock` / `LiquidWidget Menu Bar`、应用库标题 `应用库 · LiquidWidget`、应用菜单「关于 LiquidWidget」「退出 LiquidWidget」、确认框标题、GitHub/文档链接指向 `JudeKwong/LiquidWidget`、默认前台应用文字 `LiquidWidget`
+- `src/LiquidWidget/DockSystem` 下已无 `WinIslands` / `WinIsland` 字符串；命名空间迁移为 `LiquidWidget.DockSystem.Services` / `LiquidWidget.DockSystem.UI`，`App.cs`、`Core/AppSettings.cs`、`Shell/ControlCenterWindow.cs` 的引用同步更新；许可证和第三方声明中的原署名保留
+- 版本按迭代规则递增为 **1.0.5beta3**：`Program.VersionText=1.0.5beta3`，csproj NuGet `Version=1.0.5-beta3`、`InformationalVersion=1.0.5beta3`、`AssemblyVersion/FileVersion=1.0.5.3`
+- Release 构建与 `dotnet publish ... -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true`：0 错误，仅保留 2 条既有 `QuickSwitchService` 未使用字段警告
+- 本地最小产物：`releases\1.0.5beta3\LiquidWidget-1.0.5beta3-windows-x64-portable\LiquidWidget-1.0.5beta3-windows-x64-portable.exe`；**73,163,130 B**；ProductVersion=`1.0.5beta3`，FileVersion=`1.0.5.3`；SHA-256=`C14B59191E1FBE93A636EC69BD2A3F61E2BD510DE5832045C95E316779671F3D`
+- 最终单文件 `--selftest`：`09268A4D…53B7FB`，SELFTEST OK
+- 最终单文件隔离 `--diagnose --slot releasebeta3`：退出码 0，3 个可见窗口，`CLIPPED=0`，UI 树中旧品牌计数 0；窗口标题为 `LiquidWidget Dock` / `LiquidWidget Menu Bar`；临时自检目录已删除
+- 文件管理核对：`releases\1.0.5beta3\` 下仅 1 个便携版 exe，无旧 exe、安装包、压缩包、日志、配置、校验文件或临时文件；本次发布暂存目录已删除，beta 版不上传远端，旧的 `1.0.5beta2` 目录与正在运行的 `1.0.5beta1` 实例/目录均未被改动
+
+## 1.0.5beta4 深色 / 浅色主题与本地发布核对
+
+- `AppSettings.Theme` 新增应用级主题：`Dark`（默认）/ `Light`；旧配置没有该字段时按 `Dark` 处理，`EnsureDefaults` 会归一化为 `Dark` / `Light`
+- 「外观 → 主题模式」下拉框提供「深色（默认）」「浅色」，并加入设置搜索索引；选择后立即写入隔离/用户 `settings.json`（`ChooseTheme` → `_store.SaveNow()` → `_manager.ApplyAppearance()`）
+- `GlassChrome` 改为按 `AppSettings.IsLightTheme` 固定主题：浅色使用深墨色 + `#F2F2F7` 回退底板，深色使用浅墨色 + `#1C1C1E` 回退底板；设置窗口保留 25% 色罩，普通卡片/菜单使用 40% 色罩；玻璃不可用时移除色罩并显示不透明主题底板
+- 已接线即时刷新：`WidgetWindow.ApplyAppearance/ApplySettings`、`WidgetSettingsWindow.ApplyAppearance`、`ControlCenterWindow.ApplyAppearance`、`GlassMenuWindow.Build`、Dock/MenuBar `ApplyTheme`；Dock 的运行指示点随主题在白/深墨之间切换
+- `DockAppsWindow` 新增深浅主题资源：窗口底色、搜索框、列表悬停/选中、图标占位底色与按钮；`DockWindow` / `MenuBarWindow` 的深浅判断改为读取应用主题，而不是 Windows 系统主题
+- 版本按迭代规则递增为 **1.0.5beta4**：`Program.VersionText=1.0.5beta4`，csproj NuGet `Version=1.0.5-beta4`、`InformationalVersion=1.0.5beta4`、`AssemblyVersion/FileVersion=1.0.5.4`
+- Release 构建与 `dotnet publish ... -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true`：0 错误，仅保留 2 条既有 `QuickSwitchService` 未使用字段警告
+- 本地最小产物：`releases\1.0.5beta4\LiquidWidget-1.0.5beta4-windows-x64-portable\LiquidWidget-1.0.5beta4-windows-x64-portable.exe`；**73,163,910 B**；ProductVersion=`1.0.5beta4`，FileVersion=`1.0.5.4`；SHA-256=`97872B9974B8B987E1B34D191BFC397A6202C22520946A01193ACB9053B123F0`
+- 最终单文件 `--selftest`：`09268A4D…53B7FB`，SELFTEST OK
+- 启动时三组隔离 `--diagnose`（`Default` / `Dark` / `Light`，带 `--only 时钟 --page 2`）：全部退出码 0、5 个窗口、`CLIPPED=0`；`Default` 与 `Dark` 的渲染平均亮度相同，`Light` 明显更亮（如 ControlCenter 平均 RGB 50,45,43 → 103,98,96；WidgetSettings 54,56,60 → 158,160,165）；主题下拉框在 UI 树中可见并显示对应选项
+- 最终包再次运行 `Dark` 与 `Light` 隔离诊断：均退出码 0、5 个窗口、`CLIPPED=0`，主题选项匹配
+- 文件管理核对：`releases\1.0.5beta4\` 下仅 1 个便携版 exe；本次 `build\publish-1.0.5beta4-x64` 暂存目录和自检临时目录已删除；beta 版不上传远端；旧版本目录与用户正在运行的进程均未改动
+- 未做的人工验证：未用真实鼠标在运行中的设置窗口点击主题下拉框完成热切换（热切换由 SaveNow + ApplyAppearance 代码路径覆盖，启动时两次主题渲染已自动验证）
+
+## 1.0.5beta5 设置窗口独立玻璃、MyDockFinder 功能补齐与发布核对
+
+### 设置窗口
+
+- 新增 `GlassLook.SettingsWindow()`（`Transparency 0.86 / Blur 0.76 / Refraction 12 / Edge 14 / Dispersion 0.05 / Highlight 0.42 / Shadow 0 / Tint #FFFFFF`）；`GlassChrome` 在 `settingsSurface` 时始终使用这套固定材质，`ApplyEffects`、`SetCornerRadius`、`ApplyBackdropTint`、`ApplyAccent` 对设置窗口直接跳过
+- 设置窗口不再读取外观页的三套搭配、模糊/折射/边沿/高光/色散滑杆、染色、壁纸取色、噪点、暗角、顶部渐变与圆角；`ControlCenterWindow.ApplyAppearance()` 不再改材质或圆角；深/浅主题与 25% 主题色罩仍正常生效
+- 窗口尺寸改为按工作区自适应：`Math.Clamp(WorkArea.Width - 40, 800, 960)×Math.Clamp(WorkArea.Height - 40, 720, 840)`；本机 2560×1440 下 UI 树为 **960×840**
+- 外观页增加「设置窗口使用独立的轻量玻璃材质」说明
+
+### MyDockFinder 新增功能
+
+- Dock 六档图标效果：`None / Scale / Light / ScaleAndLight / Select / SelectAndLight`，默认 `Scale`；光照/选择效果使用在图标后方的径向蓝色光晕，`DockLayoutMath` 提供归一化与能力判断，设置页新增「Dock 图标效果」下拉框与搜索条目
+- 启动台 `LaunchpadWindow`：全屏覆盖整块屏幕（`SetWindowPos` 覆盖工作区限制），7×4 应用网格、`DockInstalledApps` 开始菜单枚举、搜索、上一页/下一页、回车启动首个结果、Esc 关闭、语义化错误回退；Dock 的「应用」入口改为「启动台」，设置页与右键菜单文案同步
+- 菜单栏新增 `BtnMonitor`（CPU / 内存实时文本；点击弹出磁盘、网络速率、运行时间面板与任务管理器入口）、`BtnWeather`（缓存或后台刷新温度；点击展开详情并可手动刷新）、`BtnVolume`（系统音量图标；点击打开控制中心音量滑块）；`MenuBarWindow` 设置页新增三个开关及搜索条目
+- `MenuBarWindow.UpdateStatusExtras` 每 5 秒采样 `SystemMonitor`，每 15 分钟后台调用 `WeatherService.FetchAsync` 更新 `AppSettings.Weather`；天气/音频失败均静默回退，不阻塞菜单栏
+
+### 构建与验证
+
+- 版本按迭代规则递增为 **1.0.5beta5**：`Program.VersionText=1.0.5beta5`，csproj NuGet `Version=1.0.5-beta5`、`InformationalVersion=1.0.5beta5`、`AssemblyVersion/FileVersion=1.0.5.5`
+- Release 构建与 `dotnet publish ... -r win-x64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true`：0 错误，仅 2 条既有 `QuickSwitchService` 未使用字段警告
+- 本地最小产物：`releases\1.0.5beta5\LiquidWidget-1.0.5beta5-windows-x64-portable\LiquidWidget-1.0.5beta5-windows-x64-portable.exe`；**73,172,632 B**；ProductVersion=`1.0.5beta5`，FileVersion=`1.0.5.5`；SHA-256=`6E1CBF85A38B8AE97988AAF28CDF32883F2D9D1199EA2D8820B8720B3FFD9477`
+- 最终包 `--selftest`：`09268A4D…53B7FB`，SELFTEST OK
+- 最终包隔离 `--diagnose --slot rel1.0.5beta5check --only 时钟 --page 2 --launchpad`（Light 主题、`DockIconEffect=ScaleAndLight`）：退出码 0、**6 个窗口**、`CLIPPED=0`；设置窗口 `960×840`；CPU/内存监视文本在下拉树中；主题为浅色；启动台覆盖 `0,0,2560×1440` 且加载出 28 个应用图标
+- 构建版本另跑 Dark + `DockIconEffect=ScaleAndLight` 诊断：退出码 0、6 窗口、`CLIPPED=0`、启动台/主题/监视均存在
+- 文件管理核对：`releases\1.0.5beta5\` 仅 1 个便携版 exe；`build\publish-1.0.5beta5-x64` 暂存目录与自检临时目录已删除；beta 版不上传远端，旧版本目录与用户运行中的进程未改动
+
+### 仍未完成（对照 MyDockFinder 全量功能）
+
+- 窗口最小化到 Dock 的 genie 动画、Windows 任务栏/第三方系统托盘图标枚举、文件夹堆栈扇形展开、DWM 窗口缩略图、Stage Manager 独立面板、蓝牙/显示器独立弹层、自定义皮肤/主题商店
+- 未用真实鼠标逐项验证 Dock 光照/选择光晕、启动台双击/键盘启动、天气真实网络刷新（网络调用已接入但本轮隔离诊断未等待网络返回）
+
+## 1.0.5beta6 统一「设置」菜单项与本地发布核对
+
+- 菜单栏应用菜单移除「Dock 设置…」「菜单栏设置…」，并把「设置…」改为单个「设置」；`MenuBarActions` 删除对应的 `OpenDockSettings` / `OpenMenuBarSettings` 回调和 App 接线
+- `MenuBarActions.OpenSettings` 现在只调用 `WidgetManager.ShowControlCenter()`，不强制定位到「小组件」页
+- Dock 图标右键、Dock 板面右键的「Dock 设置…」统一改为「设置」，仍然打开设置窗口的 Dock 页；板面菜单的「应用库…」「显示「应用」入口」同步改名为「启动台…」「显示「启动台」入口」
+- 版本按迭代规则递增为 **1.0.5beta6**：`Program.VersionText=1.0.5beta6`，csproj NuGet `Version=1.0.5-beta6`、`InformationalVersion=1.0.5beta6`、`AssemblyVersion/FileVersion=1.0.5.6`
+- Release 构建与 win-x64 单文件自包含发布：0 错误，仅 2 条既有 `QuickSwitchService` 未使用字段警告
+- 本地最小产物：`releases\1.0.5beta6\LiquidWidget-1.0.5beta6-windows-x64-portable\LiquidWidget-1.0.5beta6-windows-x64-portable.exe`；**73,172,157 B**；ProductVersion=`1.0.5beta6`，FileVersion=`1.0.5.6`；SHA-256=`22A1ED4EEE95E76C1B86EA7D9B521C0117BFDF7FC663903049199A4642A93CFA`
+- 最终包 `--selftest`：`09268A4D…53B7FB`，SELFTEST OK
+- 最终包隔离 `--diagnose --slot relbeta6 --page 2`（浅色主题，Dock/菜单栏启用）：退出码 0，3 个可见窗口，`CLIPPED=0`，设置窗口 `960×840`
+- 文件管理核对：`releases\1.0.5beta6\` 下仅 1 个便携版 exe；本次暂存与自检临时目录已删除；beta 版不上传远端，旧版本目录与运行中的旧实例未改动
+
+## 1.0.5beta7 Dock 紧凑默认与大小/间距设置核对
+
+- `DockLayoutMath` 默认值改为图标 **36 DIP**、间距 **2 DIP**、放大 **1.55×**、范围 **112 DIP**、底边距保持 -5；胶囊内边距 `BarPaddingX 16→10`、`BarPaddingY 11.5→8`
+- 默认 Dock 窗口高度由 195 降至 **116 DIP**（`2560×116`），胶囊高度 52 DIP；不再给 128px 放大图标预留 40px 以上的大量顶部空间
+- 保留用户自定义：只有旧默认尺寸组（WinIslands 38/9/1.55/141/8 或初版 MyDockFinder 对照 45/3/2.844/144/-5）且五项全部匹配时才迁移到新紧凑默认
+- 「设置 → Dock」重新排序：启用 Dock 后首先是「图标大小」「图标间距」滑杆，然后是图标效果、放大倍率、范围、底边距，以及新增的「恢复紧凑默认」按钮；搜索索引新增「Dock 图标大小与间距」
+- 在构建版上验证自定义值：`DockIconSize=30 / DockIconSpacing=1` 时 UI 树为 `DockWindow 2560×99`、图标 `30×30`、滑杆回读 `30 DIP` / `1 DIP`，说明设置能真实改变渲染
+- 版本按迭代规则递增为 **1.0.5beta7**：`Program.VersionText=1.0.5beta7`，csproj NuGet `Version=1.0.5-beta7`、`InformationalVersion=1.0.5beta7`、`AssemblyVersion/FileVersion=1.0.5.7`
+- Release 构建与 win-x64 单文件自包含发布：0 错误，仅 2 条既有 `QuickSwitchService` 未使用字段警告
+- 本地最小产物：`releases\1.0.5beta7\LiquidWidget-1.0.5beta7-windows-x64-portable\LiquidWidget-1.0.5beta7-windows-x64-portable.exe`；**73,172,475 B**；ProductVersion=`1.0.5beta7`，FileVersion=`1.0.5.7`；SHA-256=`84778842EDDB4B4D57DFBB5C27463D5B2DDAD907A86B4EF8EAAE54CE2E00F9DB`
+- 最终包 `--selftest`：`09268A4D…53B7FB`，SELFTEST OK
+- 最终包隔离 `--diagnose --page 5`，settings 使用旧的 45/3/2.844/144/-5：退出码 0、无 `CLIPPED`；DockWindow 为 `2560×116`，图标 `36×36`，滑杆回读 `36 DIP` / `2 DIP`，证明旧未改配置已迁移到紧凑默认
+- 文件管理核对：`releases\1.0.5beta7\` 下仅 1 个便携版 exe；本次暂存与自检临时目录已删除；beta 版不上传远端，旧版本目录与运行中的旧实例未改动
+
+## 1.0.5 正式版发布
+
+### 本版新增（相对 1.0.5beta7）
+
+- **流畅度**：Dock 的 `DockRunningApps.Enumerate()` 移到后台线程（`Task.Run`），避免每 2 秒在 UI 线程枚举窗口造成微卡顿；刷新带重入保护，隐藏时跳过执行
+- **流畅度**：Dock 悬停放大/居中计算改用 `DockLayoutMath.FillScaleTargets` / `FillCenters` 写入复用数组，不再每帧分配；轨迹时间常数 16 → 20，跟手更快
+- **流畅度**：`GlassChrome` 在隐藏窗口时停止抓屏并在 `Deactivate` 中停掉健康检查/自动刷新定时器；`Activate` 只在可见时开启抓屏并重启定时器；WidgetWindow 与 ControlCenter 隐藏时调用 `Deactivate`，显示时恢复
+- **后台运行程序图标**：菜单栏「后台应用」弹出列表的每条窗口改为 `FlyAppButton`：24px 软件图标（`DockAppInfo.GetIcon`，缺失时用应用首字母占位）+ 应用名 + 窗口标题，弹出宽度 330 → 370；诊断探针实测 `buttons=14 images=14`
+- 版本定为正式 **1.0.5**：`Program.VersionText=1.0.5`，csproj `Version=1.0.5` / `AssemblyVersion=FileVersion=1.0.5.0`
+
+### 正式版构建资产（本地暂存，待上传 GitHub Release）
+
+| 资产 | 大小（字节） | SHA-256 |
+| --- | ---: | --- |
+| `LiquidWidget-1.0.5-windows-x64-portable.exe` | 73,174,388 | `d136f8c2a1e2c4e7d8945d11e8a3241085523cd38531253f8a1bacfa6a6fc2ef` |
+| `LiquidWidget-1.0.5-windows-arm64-portable.exe` | 69,376,958 | `d7c08f9b770c847299ea3ca2cafe94eb3c2350e6399e3f4badfdf2c57fa09296` |
+| `LiquidWidget-1.0.5-windows-x64-installer.msi` | 66,392,064 | `f329561fb959f47a38c63cf2eccd7f887c59cbd051b61687ea50c6fe08bd2fb0` |
+| `SHA256SUMS.txt` | 336 | — |
+
+### 构建与验证
+
+- Release build：0 错误，2 条既有 `QuickSwitchService` 未使用字段警告
+- x64 / arm64 便携版均用 `dotnet publish -c Release -r win-x64|win-arm64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true` 发布成功
+- PE Machine：x64=`0x8664`，arm64=`0xAA64`；两个 exe 的 ProductVersion 均为 `1.0.5`、FileVersion `1.0.5.0`
+- MSI：`installer\build-installer.ps1 -Version 1.0.5` 退出码 0，输出 66,392,064 B；未在本机执行安装/卸载实跑（避免改动用户已安装环境）
+- 正式 x64 资产 `--selftest`：`09268A4D…53B7FB`，SELFTEST OK
+- 正式 x64 资产隔离 `--diagnose --slot officialcheck --only 时钟 --page 5 --launchpad --background-apps`（浅色主题、`DockIconEffect=ScaleAndLight`、旧 45/3 Dock 默认）：退出码 0，6 个窗口，`CLIPPED=0`，Launchpad 存在，设置窗口 960×840，Dock 图标 36×36，`background apps: buttons=14 images=14`
+- 文件管理：本地 `releases\1.0.5\` 仅保留 x64 便携版文件夹（1 个 exe）；x64/arm64 便携版、MSI 与 SHA256SUMS 放在 `build\release-1.0.5\` 作为 GitHub Release 上传资产，上传并核对后删除暂存与中间目录
+- 本轮未重跑 `--perf` 前后帧率对照，流畅度结论来自代码路径与隔离诊断；Dock 悬停和后台列表的真实交互建议在桌面人工复核

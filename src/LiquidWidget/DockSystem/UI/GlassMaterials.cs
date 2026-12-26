@@ -2,7 +2,7 @@ using System;
 using LiquidGlass;
 using AppSettings = LiquidWidget.Core.AppSettings;
 
-namespace WinIslands.UI;
+namespace LiquidWidget.DockSystem.UI;
 
 /// <summary>液态玻璃要铺在哪种表面上。同一份设置，两种表面取值不同。</summary>
 internal enum GlassSurfaceKind

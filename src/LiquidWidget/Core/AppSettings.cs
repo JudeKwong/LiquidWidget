@@ -112,6 +112,10 @@ public sealed partial class AppSettings
     public bool FirstRun { get; set; } = true;
 
     // 外观
+    /// <summary>应用主题："Dark"（默认）或 "Light"。</summary>
+    public string Theme { get; set; } = "Dark";
+    [JsonIgnore]
+    public bool IsLightTheme => string.Equals(Theme, "Light", StringComparison.OrdinalIgnoreCase);
     // 默认外观：晶莹通透（第 3 套搭配）
     public int Style { get; set; } = 3;
     public bool Custom { get; set; }
@@ -306,12 +310,53 @@ public sealed partial class AppSettings
 
     public void EnsureDefaults()
     {
+        Theme = IsLightTheme ? "Light" : "Dark";
         Widgets ??= new Dictionary<string, WidgetState>(StringComparer.OrdinalIgnoreCase);
         if (FirstRun)
         {
             foreach (WidgetId id in DefaultEnabled)
                 State(id).Enabled = true;
         }
+
+        // 只迁移完全没动过尺寸组的两代旧默认值，避免覆盖用户已经手工调过的参数：
+        // 1) WinIslands 的 38 / 9 / 1.55 / 141 / 8；2) 初版 MyDockFinder 对照的 45 / 3 / 2.844 / 144 / -5。
+        if (Math.Abs(DockIconSize - 38.0) < 0.001
+            && Math.Abs(DockIconSpacing - 9.0) < 0.001
+            && Math.Abs(DockMagnification - 1.55) < 0.001
+            && Math.Abs(DockMagnificationRange - 141.0) < 0.001
+            && Math.Abs(DockBottomMargin - 8.0) < 0.001)
+        {
+            DockIconSize = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultIconSize;
+            DockIconSpacing = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultSpacing;
+            DockMagnification = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultMagnification;
+            DockMagnificationRange = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultRange;
+            DockBottomMargin = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultBottomMargin;
+        }
+        else if (Math.Abs(DockIconSize - 45.0) < 0.01
+            && Math.Abs(DockIconSpacing - 3.0) < 0.01
+            && Math.Abs(DockMagnification - 128.0 / 45.0) < 0.01
+            && Math.Abs(DockMagnificationRange - 144.0) < 0.01
+            && Math.Abs(DockBottomMargin + 5.0) < 0.01)
+        {
+            DockIconSize = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultIconSize;
+            DockIconSpacing = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultSpacing;
+            DockMagnification = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultMagnification;
+            DockMagnificationRange = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultRange;
+            DockBottomMargin = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultBottomMargin;
+        }
+        if ((string.Equals(Version, "1.0.5beta1", StringComparison.OrdinalIgnoreCase)
+             || string.Equals(Version, "1.0.5-beta1", StringComparison.OrdinalIgnoreCase))
+            && Math.Abs(MenuBarHeight - 28.0) < 0.001)
+            MenuBarHeight = 24.0;
+
+        DockIconSize = LiquidWidget.DockSystem.Services.DockLayoutMath.NormalizeIconSize(DockIconSize);
+        DockIconSpacing = LiquidWidget.DockSystem.Services.DockLayoutMath.NormalizeSpacing(DockIconSpacing);
+        DockMagnification = LiquidWidget.DockSystem.Services.DockLayoutMath.NormalizeMagnification(DockMagnification);
+        DockIconEffect = LiquidWidget.DockSystem.Services.DockLayoutMath.NormalizeIconEffect(DockIconEffect);
+        DockMagnificationRange = LiquidWidget.DockSystem.Services.DockLayoutMath.NormalizeRange(DockMagnificationRange);
+        DockBottomMargin = LiquidWidget.DockSystem.Services.DockLayoutMath.NormalizeBottomMargin(DockBottomMargin);
+        if (!double.IsFinite(MenuBarHeight)) MenuBarHeight = 24.0;
+        MenuBarHeight = Math.Clamp(MenuBarHeight, 20.0, 40.0);
 
         Style = Math.Clamp(Style, 1, 3);
         Transparency = Math.Clamp(Transparency, 0, 1);

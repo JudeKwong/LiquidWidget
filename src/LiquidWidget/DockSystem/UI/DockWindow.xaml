@@ -1,8 +1,8 @@
-<Window x:Class="WinIslands.UI.DockWindow"
+<Window x:Class="LiquidWidget.DockSystem.UI.DockWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:glass="clr-namespace:LiquidGlass;assembly=LiquidGlass"
-        Title="WinIslands Dock"
+        Title="LiquidWidget Dock"
         WindowStyle="None"
         AllowsTransparency="True"
         Background="Transparent"
@@ -15,7 +15,7 @@
         UseLayoutRounding="False"
         SnapsToDevicePixels="False">
     <!-- Dock 的图标在代码里按需生成并放到 Stage 画布上。
-         背景用与灵动岛同一套液态玻璃图层（WinIslands.Glass.LiquidGlassLayer）；
+         背景用同一套液态玻璃图层（LiquidGlass.LiquidGlassLayer）；
          玻璃不可用 / 外观关闭时由 DockBackdrop 的半透明底色兜底。 -->
     <Grid x:Name="Root" Background="{x:Null}">
         <Canvas x:Name="Stage" ClipToBounds="False">

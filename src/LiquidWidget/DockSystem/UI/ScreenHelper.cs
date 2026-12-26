@@ -2,9 +2,9 @@ using System;
 using System.Runtime.InteropServices;
 using System.Windows;
 
-namespace WinIslands.UI;
+namespace LiquidWidget.DockSystem.UI;
 
-/// <summary>Dock / 菜单栏用的 DPI 与显示器尺寸适配（与 WinIslands 原实现同算法）。</summary>
+/// <summary>Dock / 菜单栏用的 DPI 与显示器尺寸适配（与原实现同算法）。</summary>
 public static class ScreenHelper
 {
     [DllImport("user32.dll")]

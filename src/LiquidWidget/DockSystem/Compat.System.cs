@@ -4,7 +4,7 @@ using System.Threading.Tasks;
 using LiquidWidget.Services;
 using Windows.Devices.Radios;
 
-namespace WinIslands.Services
+namespace LiquidWidget.DockSystem.Services
 {
     /// <summary>菜单栏控制中心用的系统音量适配：转接到 LiquidWidget 的 VolumeService（CoreAudio）。</summary>
     public static class SystemVolume

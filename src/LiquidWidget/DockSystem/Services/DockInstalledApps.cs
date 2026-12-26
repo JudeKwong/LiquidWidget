@@ -3,7 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 
-namespace WinIslands.Services;
+namespace LiquidWidget.DockSystem.Services;
 
 /// <summary>应用库中的一个已安装应用（来自开始菜单快捷方式）。</summary>
 public sealed record InstalledApp(string Name, string LaunchPath, string PinPath);
