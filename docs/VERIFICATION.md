@@ -326,3 +326,12 @@ beta 目录在正式版发布后删除。
 
 - GPU 计算着色器（HLSL/D3D11 compute）版折射
 - 磁盘 SMART、网络按进程归因
+
+
+## 1.0.5beta1 迭代验证（Dock / 顶部菜单栏迁移）
+
+- 从 WinIslands 迁移 Dock 与顶部菜单栏；两者默认关闭，控制中心新增「Dock」「菜单栏」两个页签（共 7 页）
+- Debug 构建 0 错误；运行冒烟：启用 Dock 时窗口创建成功，工作区底部预留 61px（Dock 胶囊实际高度）；启用菜单栏后顶部预留 28px；关闭后均恢复
+- Release win-x64 单文件自包含发布成功：LiquidWidget-1.0.5-beta1-windows-x64-portable.exe，73,178,480 B，ProductVersion 1.0.5-beta1，FileVersion 1.0.5.0
+- --selftest 通过：golden hash 09268A4DD95E087A65E4130C68B001BE6A427908A4B26D1144015B6F6B53B7FB
+- SHA-256：$h（本地 SHA256SUMS.txt 已写入）

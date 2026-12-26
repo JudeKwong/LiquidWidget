@@ -4,7 +4,7 @@
 做真实的折射、色散与边沿高光——拖动卡片时，壁纸和后面的窗口会真的在玻璃边沿弯折，
 而不是给界面自己加一层模糊。界面默认走 GPU 渲染管线，可在「通用」里一键退回软件渲染。
 
-> 版本 **1.0.4** · Windows 10 2004+（19041+）· WPF / .NET 8
+> 版本 **1.0.5-beta1** · Windows 10 2004+（19041+）· WPF / .NET 8
 >
 > 官网：<https://liquidwidget.judekwong.com>（Cloudflare Pages + 边缘 Worker；`liquid-widget.judekwong.com` 301 到这里）
 
@@ -123,7 +123,7 @@ LiquidWidget.exe --selftest
 界面结构自检（渲染每个窗口的 PNG + 视觉树文本，供排版回归）：
 
 ```powershell
-LiquidWidget.exe --diagnose .\out\ui [--page 0…4]       # 控制中心五页
+LiquidWidget.exe --diagnose .\out\ui [--page 0…6]       # 控制中心七页
 LiquidWidget.exe --diagnose .\out\ui --only 天气        # 单张卡片 + 它的设置窗口
 LiquidWidget.exe --diagnose .\out\ui --cards            # 十八张卡片同时打开
 LiquidWidget.exe --diagnose .\out\ui --safe-render      # 软件渲染路径
