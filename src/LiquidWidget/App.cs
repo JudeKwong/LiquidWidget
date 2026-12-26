@@ -37,6 +37,7 @@ internal sealed class App : Application
     private LiquidWidget.DockSystem.Services.ThemeService? _dockTheme;
     private LiquidWidget.DockSystem.UI.DockWindow? _dockWindow;
     private LiquidWidget.DockSystem.UI.MenuBarWindow? _menuBarWindow;
+    private OnboardingWindow? _onboarding;
 
     public App(string[] args)
     {
@@ -72,22 +73,22 @@ internal sealed class App : Application
         _store.Saved += OnStoreSaved;
         _manager = new WidgetManager(settings, _store);
         _tray = new TrayIcon(_manager);
-        _manager.RestoreVisible();
-        SyncDockWindows();
+        var firstRun = settings.FirstRun;
+        if (!firstRun)
+        {
+            _manager.RestoreVisible();
+            SyncDockWindows();
+        }
         ApplyHotKey(settings.HotkeyEnabled);
         SessionEnding += (_, _) => _store?.Flush();
         SubscribeSessionEvents();
 
-        if (settings.FirstRun)
-        {
-            settings.FirstRun = false;
-            _store.SaveNow();
-            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () => _manager.ShowControlCenter());
-        }
+        if (firstRun)
+            Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, ShowOnboarding);
 
         StartSignalListener();
 
-        if (Array.Exists(_args, a => a.Equals("--settings", StringComparison.OrdinalIgnoreCase)))
+        if (!firstRun && Array.Exists(_args, a => a.Equals("--settings", StringComparison.OrdinalIgnoreCase)))
             _manager.ShowControlCenter();
 
         StartDiagnosticsIfRequested();
@@ -99,6 +100,22 @@ internal sealed class App : Application
         _dockTheme?.Refresh();
         _dockSettings?.NotifyChanged();
         SyncDockWindows();
+    }
+
+    /// <summary>首次启动：先询问 Dock / 顶部菜单栏 / 桌面小组件是否开启，确认后再创建对应窗口。</summary>
+    private void ShowOnboarding()
+    {
+        if (_store is null || _manager is null) return;
+        if (_onboarding is { IsLoaded: true })
+        {
+            _onboarding.Activate();
+            return;
+        }
+        var window = new OnboardingWindow(_store.Settings, _store, () => _manager?.RestoreVisible());
+        _onboarding = window;
+        window.Closed += (_, _) => { if (ReferenceEquals(_onboarding, window)) _onboarding = null; };
+        window.Show();
+        window.Activate();
     }
 
     /// <summary>Dock / 顶部菜单栏：按设置创建或关闭配套窗口（默认都关闭）。</summary>
@@ -252,6 +269,16 @@ internal sealed class App : Application
         if (Array.Exists(_args, a => a.Equals("--background-apps", StringComparison.OrdinalIgnoreCase))
             && _menuBarWindow is not null)
             Console.WriteLine("background apps: " + _menuBarWindow.ProbeBackgroundApps());
+        if (Array.Exists(_args, a => a.Equals("--onboarding-accept", StringComparison.OrdinalIgnoreCase)))
+        {
+            var acceptTimer = new DispatcherTimer { Interval = TimeSpan.FromMilliseconds(700) };
+            acceptTimer.Tick += (_, _) =>
+            {
+                acceptTimer.Stop();
+                _onboarding?.ConfirmForTest();
+            };
+            acceptTimer.Start();
+        }
         Console.WriteLine($"render: {Core.GpuInfo.Describe()} · 硬件加速={(Core.GpuInfo.Active ? "开" : "关")}");
         if (Array.Exists(_args, a => a.Equals("--tray", StringComparison.OrdinalIgnoreCase)))
             Dispatcher.BeginInvoke(new Action(() => _tray?.OpenMenuForTest()));

@@ -538,3 +538,33 @@ LiquidWidget.exe --diagnose out\dockmenu-page6 --slot dockpage6 --page 6
 - 远端 4 个资产齐全、无多余资产；`SHA256SUMS.txt` 中三个安装/便携包哈希与 GitHub API 返回的 digest 一致
 - 本地 `releases\1.0.5\` 仅保留 x64 便携版 `LiquidWidget-1.0.5-windows-x64-portable\LiquidWidget-1.0.5-windows-x64-portable.exe`；`build\release-1.0.5`、`build\publish-x64`、`build\publish-arm64`、安装包及 wixpdb 暂存文件在上传核对后删除
 - 旧版本目录、用户正在运行的旧实例未结束或改动；没有把配置、账号、密钥或日志写入发布目录/上传
+
+## 1.0.6 正式版发布（首次启动引导）
+
+### 首次启动引导
+
+- 新增 `Shell/OnboardingWindow`（720×620，独立轻量玻璃、24px 圆角、跟随深/浅主题）：标题「欢迎使用 Liquid Widget」，三个独立开关「底部程序坞」「顶部菜单栏」「桌面小组件」，默认并全部勾选，底部主按钮「开始使用」
+- `App.OnStartup` 在 `FirstRun=true` 时不再提前 `RestoreVisible()` / `SyncDockWindows()`，也不再把 `FirstRun` 立刻写成 false；改为空闲时显示 OnboardingWindow
+- 点击「开始使用」：`FirstRun=false`，写入 `DockEnabled` / `MenuBarEnabled`；桌面小组件开启时启用默认五张（时钟、系统监控、天气、便签、日历），关闭时全部 25 张都不启用；`SaveNow` 触发 Dock/菜单栏创建，随后 `RestoreVisible` 显示卡片
+- 直接关闭 / Esc / Alt+F4（没有点「开始使用」）视为暂不启用任何功能，但仍写入 `FirstRun=false`，之后可在设置里重新开启
+- 旧用户 `FirstRun=false` 不会看到引导；`--settings` 仅在非首次启动时打开设置窗口
+- 诊断辅助参数 `--onboarding-accept`（700ms 后自动点击）只用于隔离验收
+
+### 构建资产（本地暂存，待上传 GitHub Release）
+
+| 资产 | 大小（字节） | SHA-256 |
+| --- | ---: | --- |
+| `LiquidWidget-1.0.6-windows-x64-portable.exe` | 73,177,278 | `7952398b7d30e35ebece5eabdc579e9a4b3583aad73e2893ac64b8d45a1d683e` |
+| `LiquidWidget-1.0.6-windows-arm64-portable.exe` | 69,379,616 | `31c8a838011243e129ea93b68c72d069aef49a9c2711fe8a1bbf83926eb639bd` |
+| `LiquidWidget-1.0.6-windows-x64-installer.msi` | 66,396,160 | `08b96e7506c93af7443eca7c89ab3349ceed8d4f9a74d1cbc04672ecca93930d` |
+| `SHA256SUMS.txt` | 336 | `4180c496f0309da800bc9943be19530d04c434ef103024de96d65ca257a02ae4` |
+
+### 构建与验证
+
+- 版本定为 **1.0.6**：`Program.VersionText=1.0.6`，csproj `Version=1.0.6` / `AssemblyVersion=FileVersion=1.0.6.0`
+- Release build、x64 / arm64 单文件自包含发布、MSI（`installer\build-installer.ps1 -Version 1.0.6`）：0 错误，2 条既有 `QuickSwitchService` 未使用字段警告；PE Machine 分别为 `0x8664` / `0xAA64`
+- 正式 x64 资产 `--selftest`：通过
+- 正式 x64 资产首次启动界面诊断（临时配置仅 `FirstRun=true`）：退出码 0、2 个窗口、`CLIPPED=0`，OnboardingWindow 存在，三个开关的自动化名称 `底部程序坞开关` / `顶部菜单栏开关` / `桌面小组件开关` 均在 UI 树中
+- 正式 x64 资产确认流程诊断（`FirstRun=true` + `--onboarding-accept`）：退出码 0、8 个窗口、`CLIPPED=0`；OnboardingWindow 已关闭，DockWindow / MenuBarWindow / 默认五张卡片全部出现；写盘的设置 `FirstRun=False DockEnabled=True MenuBarEnabled=True widgets=clock,system,weather,notes,calendar`
+- 本地最小产物：`releases\1.0.6\LiquidWidget-1.0.6-windows-x64-portable\LiquidWidget-1.0.6-windows-x64-portable.exe`；本地不含安装包/arm64/校验文件；发布后删除暂存与中间文件
+- MSI 未在本机执行安装/卸载实跑；引导窗口未用真实鼠标逐项点击（自动诊断已覆盖显示与确认逻辑）

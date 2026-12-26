@@ -13,7 +13,7 @@ namespace LiquidWidget;
 internal static class Program
 {
     internal const string AppDisplayName = "Liquid Widget";
-    internal const string VersionText = "1.0.5";
+    internal const string VersionText = "1.0.6";
     internal static string MutexName { get; private set; } = @"Local\LiquidWidget.SingleInstance";
     internal static string ShowEventName { get; private set; } = @"Local\LiquidWidget.Show";
 
