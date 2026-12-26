@@ -521,3 +521,20 @@ LiquidWidget.exe --diagnose out\dockmenu-page6 --slot dockpage6 --page 6
 - 正式 x64 资产隔离 `--diagnose --slot officialcheck --only 时钟 --page 5 --launchpad --background-apps`（浅色主题、`DockIconEffect=ScaleAndLight`、旧 45/3 Dock 默认）：退出码 0，6 个窗口，`CLIPPED=0`，Launchpad 存在，设置窗口 960×840，Dock 图标 36×36，`background apps: buttons=14 images=14`
 - 文件管理：本地 `releases\1.0.5\` 仅保留 x64 便携版文件夹（1 个 exe）；x64/arm64 便携版、MSI 与 SHA256SUMS 放在 `build\release-1.0.5\` 作为 GitHub Release 上传资产，上传并核对后删除暂存与中间目录
 - 本轮未重跑 `--perf` 前后帧率对照，流畅度结论来自代码路径与隔离诊断；Dock 悬停和后台列表的真实交互建议在桌面人工复核
+
+### GitHub Release 核对
+
+- Release：`Liquid Widget 1.0.5`，`https://github.com/JudeKwong/LiquidWidget/releases/tag/v1.0.5`；`isDraft=false`、`isPrerelease=false`，并标记为 Latest
+- 标签 `v1.0.5` 指向发布提交 `437e29f`，远端 `main` 已同步推送
+- 远端资产清单（`gh release view v1.0.5 --json assets`）：
+
+| 资产 | 字节数 | 远端 digest SHA-256 | 本地一致 |
+| --- | ---: | --- | --- |
+| `LiquidWidget-1.0.5-windows-arm64-portable.exe` | 69,376,958 | `d7c08f9b770c847299ea3ca2cafe94eb3c2350e6399e3f4badfdf2c57fa09296` | 是 |
+| `LiquidWidget-1.0.5-windows-x64-installer.msi` | 66,392,064 | `f329561fb959f47a38c63cf2eccd7f887c59cbd051b61687ea50c6fe08bd2fb0` | 是 |
+| `LiquidWidget-1.0.5-windows-x64-portable.exe` | 73,174,388 | `d136f8c2a1e2c4e7d8945d11e8a3241085523cd38531253f8a1bacfa6a6fc2ef` | 是 |
+| `SHA256SUMS.txt` | 336 | `28c20a24e174db749e4086d5150ba2229fed296183a2fe68d0995fcdd9ff17c3` | 是 |
+
+- 远端 4 个资产齐全、无多余资产；`SHA256SUMS.txt` 中三个安装/便携包哈希与 GitHub API 返回的 digest 一致
+- 本地 `releases\1.0.5\` 仅保留 x64 便携版 `LiquidWidget-1.0.5-windows-x64-portable\LiquidWidget-1.0.5-windows-x64-portable.exe`；`build\release-1.0.5`、`build\publish-x64`、`build\publish-arm64`、安装包及 wixpdb 暂存文件在上传核对后删除
+- 旧版本目录、用户正在运行的旧实例未结束或改动；没有把配置、账号、密钥或日志写入发布目录/上传
