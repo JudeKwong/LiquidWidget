@@ -568,3 +568,21 @@ LiquidWidget.exe --diagnose out\dockmenu-page6 --slot dockpage6 --page 6
 - 正式 x64 资产确认流程诊断（`FirstRun=true` + `--onboarding-accept`）：退出码 0、8 个窗口、`CLIPPED=0`；OnboardingWindow 已关闭，DockWindow / MenuBarWindow / 默认五张卡片全部出现；写盘的设置 `FirstRun=False DockEnabled=True MenuBarEnabled=True widgets=clock,system,weather,notes,calendar`
 - 本地最小产物：`releases\1.0.6\LiquidWidget-1.0.6-windows-x64-portable\LiquidWidget-1.0.6-windows-x64-portable.exe`；本地不含安装包/arm64/校验文件；发布后删除暂存与中间文件
 - MSI 未在本机执行安装/卸载实跑；引导窗口未用真实鼠标逐项点击（自动诊断已覆盖显示与确认逻辑）
+
+### GitHub Release 核对（1.0.6）
+
+- Release：`Liquid Widget 1.0.6`，`https://github.com/JudeKwong/LiquidWidget/releases/tag/v1.0.6`；`isDraft=false`、`isPrerelease=false`，已标记 Latest
+- 标签 `v1.0.6` 指向发布提交 `818cd6e`，远端 `main` 已推送
+- 远端资产（`gh release view v1.0.6 --json assets`）：
+
+| 资产 | 字节数 | 远端 digest SHA-256 | 本地一致 |
+| --- | ---: | --- | --- |
+| `LiquidWidget-1.0.6-windows-arm64-portable.exe` | 69,379,616 | `31c8a838011243e129ea93b68c72d069aef49a9c2711fe8a1bbf83926eb639bd` | 是 |
+| `LiquidWidget-1.0.6-windows-x64-installer.msi` | 66,396,160 | `08b96e7506c93af7443eca7c89ab3349ceed8d4f9a74d1cbc04672ecca93930d` | 是 |
+| `LiquidWidget-1.0.6-windows-x64-portable.exe` | 73,177,278 | `7952398b7d30e35ebece5eabdc579e9a4b3583aad73e2893ac64b8d45a1d683e` | 是 |
+| `SHA256SUMS.txt` | 336 | `4180c496f0309da800bc9943be19530d04c434ef103024de96d65ca257a02ae4` | 是 |
+
+- 远端 4 个资产齐全、无多余资产；`SHA256SUMS.txt` 中三个包哈希与 GitHub API digest 一致
+- 本地 `releases\1.0.6\` 仅保留 x64 便携版文件夹（1 个 exe）；`build\release-1.0.6`、`build\publish-x64`、`build\publish-arm64`、MSI 与 wixpdb 暂存文件在上传核对后删除
+- 旧版目录与正在运行的旧实例未改动；没有把配置、账号、密钥或日志写入发布目录/上传
+- 工作区另有 `website/` 的并行改动（非本次引导功能与发版内容），保持未暂存、未提交，未覆盖
