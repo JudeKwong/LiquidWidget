@@ -26,10 +26,10 @@ public sealed class ControlCenterWindow : Window
     private readonly Grid _pageHost = new();
     private readonly ScrollViewer?[] _pages = new ScrollViewer?[7];
     private readonly TextBlock _status = new();
-    private readonly List<(WidgetId Id, GlassToggle Toggle)> _widgetToggles = new();
-    private readonly List<GlassCardButton> _presetCards = new();
-    private readonly List<(string Tint, GlassButton Button)> _tintButtons = new();
-    private readonly List<(string Name, GlassButton Apply)> _layoutButtons = new();
+    private readonly List<(WidgetId Id, CheckBox Toggle)> _widgetToggles = new();
+    private readonly List<(string Name, Button Apply)> _layoutButtons = new();
+    private ComboBox? _styleCombo;
+    private ComboBox? _tintCombo;
     private readonly List<(int Index, Border Pill, TextBlock Text, IconView Icon)> _navItems = new();
     private readonly TextBlock _pageTitle = new();
     private readonly TextBlock _pageSubtitle = new();
@@ -38,7 +38,7 @@ public sealed class ControlCenterWindow : Window
     private Border? _searchPanel;
     private int _currentPage;
     private readonly UpdateService _updateService = new();
-    private GlassButton? _updateButton;
+    private Button? _updateButton;
     private TextBlock? _updateStatus;
     private TextBox? _updateLog;
     private SettingsUi? _ui;
@@ -67,6 +67,7 @@ public sealed class ControlCenterWindow : Window
         _chrome = new GlassChrome(this, settings, 28, new Thickness(24, 14, 24, 14));
         _chrome.Glass.IdleIntervalMs = GpuInfo.Active ? 800 : 1600;
         Content = _chrome.Root;
+        WinUi.Install(this, Palette);
 
         // WinIsland 式设置窗口：标题栏 / 左侧导航 + 右侧内容 / 页脚导出导入。
         var root = new Grid();
@@ -145,15 +146,8 @@ public sealed class ControlCenterWindow : Window
         titleStack.Children.Add(title);
         titleStack.Children.Add(subtitle);
 
-        var close = new GlassButton
-        {
-            Icon = IconKind.Close,
-            Variant = GlassButtonVariant.Ghost,
-            Width = 32,
-            Height = 32,
-            Pad = 6,
-        };
-        close.Click += (_, _) => Hide();
+        var close = WinUi.Button("✕", () => Hide(), Palette);
+        close.Padding = new Thickness(11, 6, 11, 6);
         System.Windows.Automation.AutomationProperties.SetName(close, "关闭");
         close.HorizontalAlignment = HorizontalAlignment.Right;
         close.VerticalAlignment = VerticalAlignment.Center;
@@ -182,10 +176,9 @@ public sealed class ControlCenterWindow : Window
         footer.Children.Add(_status);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, HorizontalAlignment = HorizontalAlignment.Right, VerticalAlignment = VerticalAlignment.Bottom };
-        var export = new GlassButton { Text = "导出配置", Height = 30, Pad = 12, TextSize = 11, Variant = GlassButtonVariant.Ghost };
-        export.Click += (_, _) => ExportSettings();
-        var import = new GlassButton { Text = "导入配置", Height = 30, Pad = 12, TextSize = 11, Variant = GlassButtonVariant.Ghost, Margin = new Thickness(8, 0, 0, 0) };
-        import.Click += (_, _) => ImportSettings();
+        var export = WinUi.Button("导出配置", () => ExportSettings(), Palette);
+        var import = WinUi.Button("导入配置", () => ImportSettings(), Palette);
+        import.Margin = new Thickness(8, 0, 0, 0);
         buttons.Children.Add(export);
         buttons.Children.Add(import);
         footer.Children.Add(buttons);
@@ -332,20 +325,11 @@ public sealed class ControlCenterWindow : Window
         header.Children.Add(stack);
 
         var searchHost = new Grid { Width = 230, Height = 34, VerticalAlignment = VerticalAlignment.Top, Margin = new Thickness(10, 2, 0, 0) };
-        searchHost.Children.Add(new GlassSurface { CornerRadius = 10 });
-
-        _searchBox = new TextBox
-        {
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(11, 0, 8, 0),
-            FontSize = 11.5,
-            FontFamily = Ui.TextFont,
-            Foreground = Palette.Primary,
-            CaretBrush = Palette.Accent,
-            SelectionBrush = Palette.Accent,
-            VerticalContentAlignment = VerticalAlignment.Center,
-        };
+        _searchBox = WinUi.Box("", Palette);
+        _searchBox.Width = 230;
+        _searchBox.Height = 34;
+        _searchBox.FontSize = 11.5;
+        _searchBox.Padding = new Thickness(11, 0, 8, 0);
         System.Windows.Automation.AutomationProperties.SetName(_searchBox, "搜索设置");
         _searchBox.TextChanged += (_, _) => OnSearchChanged();
         _searchBox.PreviewKeyDown += (_, e) =>
@@ -483,8 +467,6 @@ public sealed class ControlCenterWindow : Window
     private void BuildPages()
     {
         _widgetToggles.Clear();
-        _presetCards.Clear();
-        _tintButtons.Clear();
         _layoutButtons.Clear();
         _pageHost.Children.Clear();
         _ui = new SettingsUi(Palette, Commit);
@@ -612,10 +594,9 @@ public sealed class ControlCenterWindow : Window
         var page = NewPage("小组件", "只控制显示与否。单张卡片的专属选项请右键卡片 →「设置…」，在卡片自己的窗口里改。");
 
         var actions = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 12) };
-        var showAll = new GlassButton { Text = "全部显示", Variant = GlassButtonVariant.Default, Height = 34 };
-        showAll.Click += (_, _) => { _manager.ShowAll(); RefreshFromSettings(); UpdateStatus(); };
-        var hideAll = new GlassButton { Text = "全部隐藏", Variant = GlassButtonVariant.Ghost, Height = 34, Margin = new Thickness(10, 0, 0, 0) };
-        hideAll.Click += (_, _) => { _manager.HideAll(); RefreshFromSettings(); UpdateStatus(); };
+        var showAll = WinUi.Button("全部显示", () => { _manager.ShowAll(); RefreshFromSettings(); UpdateStatus(); }, Palette);
+        var hideAll = WinUi.Button("全部隐藏", () => { _manager.HideAll(); RefreshFromSettings(); UpdateStatus(); }, Palette);
+        hideAll.Margin = new Thickness(8, 0, 0, 0);
         actions.Children.Add(showAll);
         actions.Children.Add(hideAll);
         page.Children.Add(actions);
@@ -623,49 +604,45 @@ public sealed class ControlCenterWindow : Window
         foreach (var id in WidgetInfo.Order)
             page.Children.Add(BuildWidgetRow(id));
 
-        var note = Ui.Label("提示：卡片默认待在桌面层，不会盖住正在用的窗口；需要常驻最前可在「通用」里打开置顶。", 10, Palette.Tertiary);
-        note.TextWrapping = TextWrapping.Wrap;
-        page.Children.Add(note);
+        page.Children.Add(WinUi.Hint("提示：卡片默认待在桌面层，不会盖住正在用的窗口；需要常驻最前可在「通用」里打开置顶。", Palette));
         return page;
     }
 
-    private Grid BuildWidgetRow(WidgetId id)
+    private FrameworkElement BuildWidgetRow(WidgetId id)
     {
-        var row = new Grid { Height = 62, Margin = new Thickness(0, 0, 0, 10) };
-        row.Children.Add(new GlassSurface { CornerRadius = 18 });
-
-        var inner = new Grid { Margin = new Thickness(14, 10, 14, 10) };
-        inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(26) });
-        inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        inner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var row = new Grid { Margin = new Thickness(0, 2, 0, 2) };
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(28) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
 
         var icon = new IconView
         {
             Kind = WidgetInfo.Icon(id),
-            Width = 20,
-            Height = 20,
+            Width = 18,
+            Height = 18,
             Stroke = Palette.Secondary,
-            VerticalAlignment = VerticalAlignment.Center,
+            VerticalAlignment = VerticalAlignment.Top,
+            Margin = new Thickness(0, 10, 0, 0),
         };
 
-        var text = new StackPanel { Margin = new Thickness(12, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center };
-        text.Children.Add(Ui.Label(WidgetInfo.Name(id), 13, Palette.Primary, FontWeights.Medium));
-        var desc = Ui.Label(WidgetInfo.Description(id), 10.5, Palette.Tertiary);
-        desc.Margin = new Thickness(0, 2, 0, 0);
-        text.Children.Add(desc);
-
-        var toggle = new GlassToggle { IsChecked = _manager.IsEnabled(id), VerticalAlignment = VerticalAlignment.Center };
+        var toggle = WinUi.Check(WidgetInfo.Name(id), _manager.IsEnabled(id), enabled => SetWidgetEnabled(id, enabled), Palette);
         System.Windows.Automation.AutomationProperties.SetName(toggle, WidgetInfo.Name(id));
-        toggle.Checked += (_, _) => SetWidgetEnabled(id, true);
-        toggle.Unchecked += (_, _) => SetWidgetEnabled(id, false);
+        var text = new StackPanel();
+        text.Children.Add(toggle);
+        var desc = new TextBlock
+        {
+            Text = WidgetInfo.Description(id),
+            FontFamily = Ui.TextFont,
+            FontSize = 11,
+            Foreground = Palette.Tertiary,
+            Margin = new Thickness(27, 2, 0, 6),
+            TextTrimming = TextTrimming.CharacterEllipsis,
+        };
+        text.Children.Add(desc);
 
         Grid.SetColumn(icon, 0);
         Grid.SetColumn(text, 1);
-        Grid.SetColumn(toggle, 2);
-        inner.Children.Add(icon);
-        inner.Children.Add(text);
-        inner.Children.Add(toggle);
-        row.Children.Add(inner);
+        row.Children.Add(icon);
+        row.Children.Add(text);
         _widgetToggles.Add((id, toggle));
         return row;
     }
@@ -689,102 +666,67 @@ public sealed class ControlCenterWindow : Window
     private StackPanel BuildLayoutPage()
     {
         var page = NewPage("布局", "把当前「显示哪些卡片 + 各自位置和尺寸」存成一套方案，切场景时一键换回。");
+        page.Children.Add(WinUi.Label("布局方案", Palette));
 
-        var nameRow = new Grid { Height = 38, Margin = new Thickness(0, 0, 0, 10) };
-        nameRow.Children.Add(new GlassSurface { CornerRadius = 19 });
-        var nameBox = new TextBox
-        {
-            Text = "我的布局",
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(14, 0, 8, 0),
-            FontSize = 12.5,
-            FontFamily = Ui.TextFont,
-            Foreground = Palette.Primary,
-            CaretBrush = Palette.Accent,
-            SelectionBrush = Palette.Accent,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 104, 0),
-        };
+        var nameRow = new Grid { Margin = new Thickness(0, 0, 0, 10) };
+        nameRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        nameRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var nameBox = WinUi.Box("我的布局", Palette);
         System.Windows.Automation.AutomationProperties.SetName(nameBox, "布局名称");
-        var save = new GlassButton
-        {
-            Text = "保存当前布局",
-            Height = 30,
-            Pad = 12,
-            TextSize = 11,
-            Variant = GlassButtonVariant.Default,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 4, 0),
-        };
-        save.Click += (_, _) =>
+        var save = WinUi.Button("保存当前布局", () =>
         {
             _manager.SaveLayout(nameBox.Text);
             UpdateStatus("布局已保存：" + nameBox.Text.Trim());
             RefreshFromSettings();
-        };
+        }, Palette);
+        save.Margin = new Thickness(8, 0, 0, 0);
         nameRow.Children.Add(nameBox);
         nameRow.Children.Add(save);
         page.Children.Add(nameRow);
 
         if (_settings.Layouts.Count == 0)
-        {
-            var empty = Ui.Label("还没有保存过布局。摆好卡片后起个名字保存即可。", 10.5, Palette.Tertiary);
-            empty.TextWrapping = TextWrapping.Wrap;
-            empty.Margin = new Thickness(2, 2, 0, 10);
-            page.Children.Add(empty);
-        }
+            page.Children.Add(WinUi.Hint("还没有保存过布局。摆好卡片后起个名字保存即可。", Palette));
 
         foreach (var profile in _settings.Layouts)
         {
-            var row = new Grid { Height = 50, Margin = new Thickness(0, 0, 0, 8) };
-            row.Children.Add(new GlassSurface { CornerRadius = 16 });
+            var row = new Grid { Height = 42, Margin = new Thickness(0, 2, 0, 2) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-            var label = Ui.Label(profile.Name, 12.5, Palette.Primary, FontWeights.Medium);
-            label.Margin = new Thickness(14, 0, 0, 0);
+            var label = new TextBlock
+            {
+                Text = profile.Name,
+                FontFamily = Ui.TextFont,
+                FontSize = 12.5,
+                FontWeight = FontWeights.Medium,
+                Foreground = Palette.Primary,
+                TextTrimming = TextTrimming.CharacterEllipsis,
+            };
             label.VerticalAlignment = VerticalAlignment.Center;
 
-            var apply = new GlassButton
-            {
-                Text = "应用",
-                Height = 28,
-                Pad = 10,
-                TextSize = 11,
-                Variant = string.Equals(_settings.ActiveLayout, profile.Name, StringComparison.OrdinalIgnoreCase)
-                    ? GlassButtonVariant.Primary
-                    : GlassButtonVariant.Ghost,
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                Margin = new Thickness(0, 0, 62, 0),
-            };
-            apply.Click += (_, _) =>
+            var active = string.Equals(_settings.ActiveLayout, profile.Name, StringComparison.OrdinalIgnoreCase);
+            var apply = WinUi.Button("应用", () =>
             {
                 _manager.ApplyLayout(profile.Name);
                 UpdateStatus("已应用布局：" + profile.Name);
                 RefreshFromSettings();
-            };
+            }, Palette, primary: active);
+            apply.Margin = new Thickness(0, 0, 6, 0);
+            apply.VerticalAlignment = VerticalAlignment.Center;
 
-            var delete = new GlassButton
-            {
-                Icon = IconKind.Close,
-                Width = 26,
-                Height = 26,
-                Pad = 4,
-                Variant = GlassButtonVariant.Ghost,
-                VerticalAlignment = VerticalAlignment.Center,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                Margin = new Thickness(0, 0, 10, 0),
-                ToolTip = "删除布局",
-            };
-            System.Windows.Automation.AutomationProperties.SetName(delete, "删除布局 " + profile.Name);
-            delete.Click += (_, _) =>
+            var delete = WinUi.Button("删除", () =>
             {
                 _manager.DeleteLayout(profile.Name);
                 UpdateStatus("已删除布局：" + profile.Name);
                 RefreshFromSettings();
-            };
+            }, Palette);
+            System.Windows.Automation.AutomationProperties.SetName(delete, "删除布局 " + profile.Name);
+            delete.VerticalAlignment = VerticalAlignment.Center;
 
+            Grid.SetColumn(label, 0);
+            Grid.SetColumn(apply, 1);
+            Grid.SetColumn(delete, 2);
             row.Children.Add(label);
             row.Children.Add(apply);
             row.Children.Add(delete);
@@ -838,8 +780,7 @@ public sealed class ControlCenterWindow : Window
 
         BuildLayoutRules(page);
 
-        var note = Ui.Label("跨屏拖动会记住坐标和所在显示器；显示器拔插后卡片会自动拉回可视区域。", 10, Palette.Tertiary);
-        note.TextWrapping = TextWrapping.Wrap;
+        var note = WinUi.Hint("跨屏拖动会记住坐标和所在显示器；显示器拔插后卡片会自动拉回可视区域。", Palette);
         note.Margin = new Thickness(0, 16, 0, 0);
         page.Children.Add(note);
         return page;
@@ -853,32 +794,30 @@ public sealed class ControlCenterWindow : Window
 
         foreach (var rule in _settings.LayoutRules)
         {
-            var row = new Grid { Height = 42, Margin = new Thickness(0, 0, 0, 6) };
-            row.Children.Add(new GlassSurface { CornerRadius = 14 });
+            var row = new Grid { Height = 40, Margin = new Thickness(0, 0, 0, 4) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
             string trigger = rule.Trigger switch { "Time" => "时间段", "Power" => "电源", _ => "前台" };
-            var label = Ui.Label($"{trigger} {rule.Value} → {rule.Layout}", 11.5, Palette.Primary);
-            label.Margin = new Thickness(12, 0, 40, 0);
-            label.VerticalAlignment = VerticalAlignment.Center;
-            label.TextTrimming = TextTrimming.CharacterEllipsis;
-            var delete = new GlassButton
+            var label = new TextBlock
             {
-                Icon = IconKind.Close,
-                Width = 24,
-                Height = 24,
-                Pad = 4,
-                Variant = GlassButtonVariant.Ghost,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 8, 0),
+                Text = $"{trigger} {rule.Value} → {rule.Layout}",
+                FontFamily = Ui.TextFont,
+                FontSize = 12,
+                Foreground = Palette.Primary,
+                TextTrimming = TextTrimming.CharacterEllipsis,
             };
-            System.Windows.Automation.AutomationProperties.SetName(delete, "删除规则 " + rule.Value);
+            label.VerticalAlignment = VerticalAlignment.Center;
             var captured = rule;
-            delete.Click += (_, _) =>
+            var delete = WinUi.Button("删除", () =>
             {
                 _settings.LayoutRules.Remove(captured);
                 _store.SaveSoon();
                 RefreshFromSettings();
-            };
+            }, Palette);
+            System.Windows.Automation.AutomationProperties.SetName(delete, "删除规则 " + rule.Value);
+            delete.VerticalAlignment = VerticalAlignment.Center;
+            Grid.SetColumn(label, 0);
+            Grid.SetColumn(delete, 1);
             row.Children.Add(label);
             row.Children.Add(delete);
             page.Children.Add(row);
@@ -886,81 +825,52 @@ public sealed class ControlCenterWindow : Window
 
         if (_settings.Layouts.Count == 0)
         {
-            var empty = Ui.Label("先在上面保存一套布局，再添加规则。", 10, Palette.Tertiary);
-            empty.Margin = new Thickness(2, 0, 0, 6);
-            page.Children.Add(empty);
+            page.Children.Add(WinUi.Hint("先在上面保存一套布局，再添加规则。", Palette));
             return;
         }
 
-        string chosenLayout = _settings.Layouts[0].Name;
         int triggerIndex = 0;
-        var valueBox = new TextBox
-        {
-            Height = 34,
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(12, 0, 8, 0),
-            FontSize = 11.5,
-            FontFamily = Ui.TextFont,
-            Foreground = Palette.Primary,
-            CaretBrush = Palette.Accent,
-            VerticalContentAlignment = VerticalAlignment.Center,
-        };
-        System.Windows.Automation.AutomationProperties.SetName(valueBox, "规则匹配值");
+        var layoutNames = new List<string>();
+        foreach (var profile in _settings.Layouts) layoutNames.Add(profile.Name);
 
         var form = new StackPanel { Margin = new Thickness(0, 2, 0, 4) };
-        var layoutRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 8) };
-        var layoutButton = new GlassButton { Text = "布局：" + chosenLayout, Height = 30, Pad = 12, TextSize = 11 };
-        layoutButton.Click += (_, _) =>
-        {
-            int index = _settings.Layouts.FindIndex(p => p.Name == chosenLayout);
-            chosenLayout = _settings.Layouts[(index + 1) % _settings.Layouts.Count].Name;
-            layoutButton.Text = "布局：" + chosenLayout;
-        };
-        layoutRow.Children.Add(layoutButton);
+        form.Children.Add(WinUi.Label("布局", Palette));
+        var layoutCombo = WinUi.Combo(layoutNames, 0, _ => { }, Palette, 200);
+        System.Windows.Automation.AutomationProperties.SetName(layoutCombo, "规则布局");
+        form.Children.Add(layoutCombo);
+        form.Children.Add(WinUi.Label("触发条件", Palette));
+        var triggerCombo = WinUi.Combo(new[] { "前台程序", "时间段", "电源" }, 0, i => triggerIndex = i, Palette, 200);
+        form.Children.Add(triggerCombo);
+        form.Children.Add(WinUi.Label("匹配值", Palette));
 
-        var triggerSeg = new GlassSegmented
-        {
-            Items = new[] { "前台程序", "时间段", "电源" },
-            SelectedIndex = 0,
-            Height = 30,
-            Width = 240,
-            TextSize = 11,
-            Margin = new Thickness(8, 0, 0, 0),
-        };
-        triggerSeg.SelectionChanged += (_, _) => triggerIndex = triggerSeg.SelectedIndex;
-        layoutRow.Children.Add(triggerSeg);
-        form.Children.Add(layoutRow);
-
-        var valueRow = new Grid { Height = 34, Margin = new Thickness(0, 0, 0, 8) };
-        valueRow.Children.Add(new GlassSurface { CornerRadius = 17 });
-        valueRow.Children.Add(valueBox);
-        var add = new GlassButton
-        {
-            Text = "添加规则",
-            Height = 30,
-            Pad = 12,
-            TextSize = 11,
-            Variant = GlassButtonVariant.Ghost,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 4, 0),
-        };
-        add.Click += (_, _) =>
+        var valueRow = new Grid();
+        valueRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        valueRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var valueBox = WinUi.Box("", Palette);
+        System.Windows.Automation.AutomationProperties.SetName(valueBox, "规则匹配值");
+        var add = WinUi.Button("添加规则", () =>
         {
             string value = valueBox.Text.Trim();
             if (value.Length == 0) return;
             string trigger = triggerIndex switch { 1 => "Time", 2 => "Power", _ => "Foreground" };
             if (trigger == "Time" && !value.Contains('-')) return;
-            _settings.LayoutRules.Add(new AutoLayoutRule { Layout = chosenLayout, Trigger = trigger, Value = value });
+            int layoutIndex = layoutCombo.SelectedIndex >= 0 && layoutCombo.SelectedIndex < _settings.Layouts.Count
+                ? layoutCombo.SelectedIndex
+                : 0;
+            _settings.LayoutRules.Add(new AutoLayoutRule
+            {
+                Layout = _settings.Layouts[layoutIndex].Name,
+                Trigger = trigger,
+                Value = value,
+            });
             _store.SaveSoon();
             RefreshFromSettings();
-        };
+        }, Palette);
+        add.Margin = new Thickness(8, 0, 0, 0);
+        valueRow.Children.Add(valueBox);
         valueRow.Children.Add(add);
         form.Children.Add(valueRow);
-        var hint = Ui.Label("前台：程序名（如 chrome.exe）；时间段：09:00-18:00；电源：battery 或 ac。", 9.5, Palette.Tertiary);
-        hint.TextWrapping = TextWrapping.Wrap;
-        form.Children.Add(hint);
+        form.Children.Add(WinUi.Hint("前台：程序名（如 chrome.exe）；时间段：09:00-18:00；电源：battery 或 ac。", Palette));
         page.Children.Add(form);
     }
 
@@ -968,34 +878,18 @@ public sealed class ControlCenterWindow : Window
     {
         var page = NewPage("视觉搭配", "三套搭配的手感完全一致，只差反光强度与显现时机；换一套不会改动你另存的预设。");
 
-        var cards = new Grid();
-        for (int i = 0; i < 3; i++)
-            cards.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        page.Children.Add(WinUi.Label("视觉搭配", Palette));
+        int styleIndex = !_settings.Custom && _settings.Style >= 1 && _settings.Style <= 3 ? _settings.Style - 1 : 0;
+        _styleCombo = WinUi.Combo(
+            new[] { GlassLook.StyleName(1), GlassLook.StyleName(2), GlassLook.StyleName(3) },
+            styleIndex,
+            index => { if (!_syncing) ChooseStyle(index + 1); },
+            Palette, 220);
+        System.Windows.Automation.AutomationProperties.SetName(_styleCombo, "视觉搭配");
+        page.Children.Add(_styleCombo);
+        page.Children.Add(WinUi.Hint("三套搭配的手感完全一致，只差反光强度与显现时机；换一套不会改动你另存的预设。", Palette));
 
-        for (int i = 0; i < 3; i++)
-        {
-            int style = i + 1;
-            var card = new GlassCardButton
-            {
-                Title = GlassLook.StyleName(style),
-                Caption = GlassLook.StyleCaption(style),
-                Margin = new Thickness(i == 0 ? 0 : 5, 0, i == 2 ? 0 : 5, 0),
-                Selected = !_settings.Custom && _settings.Style == style,
-            };
-            card.Click += (_, _) => ChooseStyle(style);
-            _presetCards.Add(card);
-            Grid.SetColumn(card, i);
-            cards.Children.Add(card);
-        }
-        page.Children.Add(cards);
-
-        var detail = Ui.Label("细节", 13, Palette.Primary, FontWeights.SemiBold);
-        detail.Margin = new Thickness(0, 20, 0, 2);
-        page.Children.Add(detail);
-        var detailHint = Ui.Label("拖动任一滑杆即进入自定义，参数直接作用在真实折射材质上。", 10, Palette.Tertiary);
-        detailHint.TextWrapping = TextWrapping.Wrap;
-        detailHint.Margin = new Thickness(0, 0, 0, 10);
-        page.Children.Add(detailHint);
+        page.Children.Add(_ui!.Section("细节", "拖动任一滑杆即进入自定义，参数直接作用在真实折射材质上。"));
 
         var material = GlassLook.Create(_settings);
         page.Children.Add(_ui!.Slider("blur", "模糊", 0, 1, material.Blur, v => v.ToString("0.00"), v => SetCustom("blur", v)));
@@ -1030,26 +924,13 @@ public sealed class ControlCenterWindow : Window
             _manager.ApplyAppearance();
         }));
 
-        var tintTitle = Ui.Label("染色", 13, Palette.Primary, FontWeights.SemiBold);
-        tintTitle.Margin = new Thickness(0, 14, 0, 6);
-        page.Children.Add(tintTitle);
-
-        var tints = new StackPanel { Orientation = Orientation.Horizontal };
-        foreach (var (key, label) in new[] { ("Neutral", "中性"), ("Cool", "冷调"), ("Warm", "暖调") })
-        {
-            var button = new GlassButton
-            {
-                Text = label,
-                Height = 32,
-                Pad = 14,
-                Margin = new Thickness(key == "Neutral" ? 0 : 8, 0, 0, 0),
-                Variant = _settings.Tint == key ? GlassButtonVariant.Primary : GlassButtonVariant.Default,
-            };
-            button.Click += (_, _) => ChooseTint(key);
-            _tintButtons.Add((key, button));
-            tints.Children.Add(button);
-        }
-        page.Children.Add(tints);
+        page.Children.Add(_ui.Section("染色", ""));
+        var tintKeys = new[] { "Neutral", "Cool", "Warm" };
+        int tintIndex = Array.IndexOf(tintKeys, _settings.Tint);
+        _tintCombo = WinUi.Combo(new[] { "中性", "冷调", "暖调" }, tintIndex < 0 ? 0 : tintIndex,
+            index => { if (!_syncing) ChooseTint(tintKeys[index]); }, Palette, 160);
+        System.Windows.Automation.AutomationProperties.SetName(_tintCombo, "染色");
+        page.Children.Add(_tintCombo);
 
         page.Children.Add(_ui.Toggle("壁纸取色", "按卡片背后的画面自动给玻璃染一点环境色，比固定冷暖调更贴壁纸。",
             _settings.WallpaperTint, value =>
@@ -1085,8 +966,7 @@ public sealed class ControlCenterWindow : Window
         BuildOfficialPresets(page);
         BuildPresetSection(page);
 
-        var note = Ui.Label("色散只在模糊低于 0.25 时可见；模糊越高，边沿的彩色错位越少。", 10, Palette.Tertiary);
-        note.TextWrapping = TextWrapping.Wrap;
+        var note = WinUi.Hint("色散只在模糊低于 0.25 时可见；模糊越高，边沿的彩色错位越少。", Palette);
         note.Margin = new Thickness(0, 14, 0, 0);
         page.Children.Add(note);
         return page;
@@ -1109,8 +989,10 @@ public sealed class ControlCenterWindow : Window
 
     private void UpdateStyleSelection()
     {
-        for (int i = 0; i < _presetCards.Count; i++)
-            _presetCards[i].Selected = !_settings.Custom && _settings.Style == i + 1;
+        if (_styleCombo is null) return;
+        _syncing = true;
+        _styleCombo.SelectedIndex = !_settings.Custom && _settings.Style >= 1 && _settings.Style <= 3 ? _settings.Style - 1 : -1;
+        _syncing = false;
     }
 
     private void ChooseStyle(int style)
@@ -1131,8 +1013,12 @@ public sealed class ControlCenterWindow : Window
         _settings.WallpaperTint = false;
         _store.SaveSoon();
         _manager.ApplyAppearance();
-        foreach (var (key, button) in _tintButtons)
-            button.Variant = _settings.Tint == key ? GlassButtonVariant.Primary : GlassButtonVariant.Default;
+        if (_tintCombo is not null)
+        {
+            _syncing = true;
+            _tintCombo.SelectedIndex = Array.IndexOf(new[] { "Neutral", "Cool", "Warm" }, tint);
+            _syncing = false;
+        }
         UpdateStatus();
     }
 
@@ -1150,13 +1036,7 @@ public sealed class ControlCenterWindow : Window
     /// <summary>官方材质配方：一点就套用，和用户自己存的预设一样进预设列表。</summary>
     private void BuildOfficialPresets(StackPanel page)
     {
-        var title = Ui.Label("官方预设", 13, Palette.Primary, FontWeights.SemiBold);
-        title.Margin = new Thickness(0, 20, 0, 2);
-        page.Children.Add(title);
-        var hint = Ui.Label("几个调好的配方，点一下套用并加入「我的材质预设」。", 10, Palette.Tertiary);
-        hint.Margin = new Thickness(0, 0, 0, 8);
-        hint.TextWrapping = TextWrapping.Wrap;
-        page.Children.Add(hint);
+        page.Children.Add(_ui!.Section("官方预设", "几个调好的配方，点一下套用并加入「我的材质预设」。"));
 
         var official = new (string Name, double Blur, double Refraction, double Edge, double Highlight, double Dispersion, string Tint)[]
         {
@@ -1182,16 +1062,7 @@ public sealed class ControlCenterWindow : Window
                 Transparency = 0.95,
                 Tint = item.Tint,
             };
-            var button = new GlassButton
-            {
-                Text = item.Name,
-                Height = 30,
-                Pad = 12,
-                TextSize = 11,
-                Margin = new Thickness(0, 0, 8, 8),
-                Variant = _settings.ActivePreset == preset.Name ? GlassButtonVariant.Primary : GlassButtonVariant.Default,
-            };
-            button.Click += (_, _) =>
+            var button = WinUi.Button(item.Name, () =>
             {
                 PresetCodec.Apply(preset, _settings);
                 _settings.ActivePreset = preset.Name;
@@ -1204,7 +1075,8 @@ public sealed class ControlCenterWindow : Window
                 UpdateStyleSelection();
                 RefreshFromSettings();
                 UpdateStatus("已应用官方预设：" + item.Name);
-            };
+            }, Palette, primary: _settings.ActivePreset == preset.Name);
+            button.Margin = new Thickness(0, 0, 8, 8);
             wrap.Children.Add(button);
         }
         page.Children.Add(wrap);
@@ -1212,134 +1084,77 @@ public sealed class ControlCenterWindow : Window
 
     private void BuildPresetSection(StackPanel page)
     {
-        var title = Ui.Label("我的材质预设", 13, Palette.Primary, FontWeights.SemiBold);
-        title.Margin = new Thickness(0, 20, 0, 2);
-        page.Children.Add(title);
-        var hint = Ui.Label("把当前滑杆存成命名预设，或导出成一段文本发给别人导入。", 10, Palette.Tertiary);
-        hint.TextWrapping = TextWrapping.Wrap;
-        hint.Margin = new Thickness(0, 0, 0, 8);
-        page.Children.Add(hint);
-
-        var nameRow = new Grid { Height = 36, Margin = new Thickness(0, 0, 0, 8) };
-        nameRow.Children.Add(new GlassSurface { CornerRadius = 18 });
-        var nameBox = new TextBox
-        {
-            Text = "我的预设",
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(14, 0, 8, 0),
-            FontSize = 12,
-            FontFamily = Ui.TextFont,
-            Foreground = Palette.Primary,
-            CaretBrush = Palette.Accent,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 76, 0),
-        };
-        var add = new GlassButton
-        {
-            Text = "保存",
-            Height = 28,
-            Pad = 10,
-            TextSize = 11,
-            Variant = GlassButtonVariant.Ghost,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 4, 0),
-        };
-        add.Click += (_, _) =>
+        page.Children.Add(_ui!.Section("我的材质预设", "把当前滑杆存成命名预设，或导出成一段文本发给别人导入。"));
+        var nameRow = new Grid { Margin = new Thickness(0, 0, 0, 8) };
+        nameRow.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        nameRow.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+        var nameBox = WinUi.Box("我的预设", Palette);
+        System.Windows.Automation.AutomationProperties.SetName(nameBox, "预设名称");
+        var add = WinUi.Button("保存", () =>
         {
             SavePreset(nameBox.Text);
             RefreshFromSettings();
-        };
+        }, Palette);
+        add.Margin = new Thickness(8, 0, 0, 0);
         nameRow.Children.Add(nameBox);
         nameRow.Children.Add(add);
         page.Children.Add(nameRow);
 
         foreach (var preset in _settings.Presets)
         {
-            var row = new Grid { Height = 42, Margin = new Thickness(0, 0, 0, 6) };
-            row.Children.Add(new GlassSurface { CornerRadius = 14 });
-            var label = Ui.Label(preset.Name, 12, Palette.Primary);
-            label.Margin = new Thickness(14, 0, 0, 0);
-            label.VerticalAlignment = VerticalAlignment.Center;
-            var apply = new GlassButton
+            var row = new Grid { Height = 40, Margin = new Thickness(0, 0, 0, 2) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+            var label = new TextBlock
             {
-                Text = "应用",
-                Height = 26,
-                Pad = 10,
-                TextSize = 10.5,
-                Variant = GlassButtonVariant.Ghost,
-                HorizontalAlignment = HorizontalAlignment.Right,
+                Text = preset.Name,
+                FontFamily = Ui.TextFont,
+                FontSize = 12,
+                Foreground = Palette.Primary,
                 VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 62, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis,
             };
-            apply.Click += (_, _) =>
+            var apply = WinUi.Button("应用", () =>
             {
                 ApplyPreset(preset);
                 RefreshFromSettings();
-            };
-            var remove = new GlassButton
-            {
-                Icon = IconKind.Close,
-                Width = 24,
-                Height = 24,
-                Pad = 4,
-                Variant = GlassButtonVariant.Ghost,
-                HorizontalAlignment = HorizontalAlignment.Right,
-                VerticalAlignment = VerticalAlignment.Center,
-                Margin = new Thickness(0, 0, 8, 0),
-            };
-            remove.Click += (_, _) =>
+            }, Palette);
+            apply.Margin = new Thickness(0, 0, 6, 0);
+            var remove = WinUi.Button("删除", () =>
             {
                 _settings.Presets.Remove(preset);
                 _store.SaveSoon();
                 RefreshFromSettings();
-            };
+            }, Palette);
+            Grid.SetColumn(label, 0);
+            Grid.SetColumn(apply, 1);
+            Grid.SetColumn(remove, 2);
             row.Children.Add(label);
             row.Children.Add(apply);
             row.Children.Add(remove);
             page.Children.Add(row);
         }
 
-        var share = new TextBox
-        {
-            Height = 62,
-            Margin = new Thickness(0),
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(10, 6, 10, 6),
-            TextWrapping = TextWrapping.Wrap,
-            AcceptsReturn = true,
-            FontSize = 10.5,
-            FontFamily = Ui.TextFont,
-            Foreground = Palette.Secondary,
-            CaretBrush = Palette.Accent,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Hidden,
-            Text = "在这里粘贴一段预设文本，然后点「导入」。",
-        };
-        var shareBox = new Grid { Height = 62, Margin = new Thickness(0, 6, 0, 6) };
-        shareBox.Children.Add(new GlassSurface { CornerRadius = 14 });
-        shareBox.Children.Add(share);
-        page.Children.Add(shareBox);
+        var share = WinUi.Box("在这里粘贴一段预设文本，然后点「导入」。", Palette);
+        share.Height = 62;
+        share.Margin = new Thickness(0, 6, 0, 6);
+        share.Padding = new Thickness(10, 6, 10, 6);
+        share.TextWrapping = TextWrapping.Wrap;
+        share.AcceptsReturn = true;
+        share.FontSize = 10.5;
+        share.VerticalScrollBarVisibility = ScrollBarVisibility.Hidden;
+        share.VerticalContentAlignment = VerticalAlignment.Top;
+        page.Children.Add(share);
 
         var buttons = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 0) };
-        var export = new GlassButton { Text = "导出当前", Height = 30, Pad = 12, TextSize = 11, Variant = GlassButtonVariant.Ghost };
-        export.Click += (_, _) =>
+        var export = WinUi.Button("导出当前", () =>
         {
             share.Text = PresetCodec.Export(_settings);
             try { Clipboard.SetText(share.Text); } catch { }
             UpdateStatus("预设文本已复制到剪贴板。");
-        };
-        var import = new GlassButton
-        {
-            Text = "导入文本",
-            Height = 30,
-            Pad = 12,
-            TextSize = 11,
-            Variant = GlassButtonVariant.Ghost,
-            Margin = new Thickness(8, 0, 0, 0),
-        };
-        import.Click += (_, _) =>
+        }, Palette);
+        var import = WinUi.Button("导入文本", () =>
         {
             if (!PresetCodec.TryImport(share.Text, _settings, out string message))
             {
@@ -1350,7 +1165,8 @@ public sealed class ControlCenterWindow : Window
             _manager.ApplyAppearance();
             RefreshFromSettings();
             UpdateStatus(message);
-        };
+        }, Palette);
+        import.Margin = new Thickness(8, 0, 0, 0);
         buttons.Children.Add(export);
         buttons.Children.Add(import);
         page.Children.Add(buttons);
@@ -1468,7 +1284,7 @@ public sealed class ControlCenterWindow : Window
         }));
 
         var updateRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
-        _updateButton = new GlassButton { Text = "检查更新", Height = 34 };
+        _updateButton = WinUi.Button("检查更新", () => { }, Palette, primary: true);
         _updateButton.Click += async (_, _) => await HandleUpdateClickAsync();
         updateRow.Children.Add(_updateButton);
         page.Children.Add(updateRow);
@@ -1491,35 +1307,22 @@ public sealed class ControlCenterWindow : Window
         };
         page.Children.Add(_updateLog);
 
-        var folder = new GlassButton
-        {
-            Text = "打开配置目录",
-            Icon = IconKind.Folder,
-            Height = 34,
-            Margin = new Thickness(0, 12, 0, 0),
-            Variant = GlassButtonVariant.Ghost,
-            HorizontalAlignment = HorizontalAlignment.Left,
-        };
-        folder.Click += (_, _) =>
+        var folder = WinUi.Button("打开配置目录", () =>
         {
             try { Process.Start(new ProcessStartInfo("explorer.exe", SettingsStore.FolderPath) { UseShellExecute = true }); }
             catch { }
-        };
+        }, Palette);
+        folder.Margin = new Thickness(0, 12, 0, 0);
+        folder.HorizontalAlignment = HorizontalAlignment.Left;
         page.Children.Add(folder);
 
-        var exit = new GlassButton
-        {
-            Text = "退出 Liquid Widget",
-            Variant = GlassButtonVariant.Danger,
-            Height = 34,
-            Margin = new Thickness(0, 14, 0, 0),
-            HorizontalAlignment = HorizontalAlignment.Left,
-        };
-        exit.Click += (_, _) => App.RequestExit();
+        var exit = WinUi.Button("退出 Liquid Widget", () => App.RequestExit(), Palette);
+        exit.Foreground = Palette.Danger;
+        exit.Margin = new Thickness(0, 14, 0, 0);
+        exit.HorizontalAlignment = HorizontalAlignment.Left;
         page.Children.Add(exit);
 
-        var about = Ui.Label("材质 LiquidGlass（MIT）· 天气数据 Open-Meteo · 配置存于 %AppData%\\Liquid Widget", 9.5, Palette.Tertiary);
-        about.TextWrapping = TextWrapping.Wrap;
+        var about = WinUi.Hint("材质 LiquidGlass（MIT）· 天气数据 Open-Meteo · 配置存于 %AppData%\\Liquid Widget", Palette);
         about.Margin = new Thickness(0, 18, 0, 0);
         page.Children.Add(about);
         return page;
@@ -1593,7 +1396,7 @@ public sealed class ControlCenterWindow : Window
         if (string.Equals(_settings.SkippedVersion, latest.Tag, StringComparison.OrdinalIgnoreCase)) return;
         if (_updateButton is null || _updateStatus is null) return;
         _updateStatus.Text = $"发现新版本 {latest.Tag}（当前 {Program.VersionText}），点「下载并安装」升级。";
-        _updateButton.Text = "下载并安装";
+            _updateButton.Content = "下载并安装";
     }
 
     private async Task HandleUpdateClickAsync()
@@ -1620,12 +1423,12 @@ public sealed class ControlCenterWindow : Window
         if (!UpdateService.IsNewer(Program.VersionText, latest.Tag))
         {
             _updateStatus.Text = $"已是最新版本（{Program.VersionText}）。";
-            _updateButton.Text = "检查更新";
+            _updateButton.Content = "检查更新";
             return;
         }
 
         _updateStatus.Text = $"发现 {latest.Tag}（当前 {Program.VersionText}）。";
-        _updateButton.Text = "下载并安装";
+            _updateButton.Content = "下载并安装";
     }
 
     private async Task DownloadAndInstallAsync(UpdateInfo info)

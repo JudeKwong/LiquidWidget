@@ -43,6 +43,7 @@ public sealed class WidgetSettingsWindow : Window
         _chrome = new GlassChrome(this, settings, 28, new Thickness(24, 18, 24, 18));
         _chrome.Glass.IdleIntervalMs = 800;
         Content = _chrome.Root;
+        WinUi.Install(this, Palette);
 
         var ui = new SettingsUi(_chrome.Ink, Persist);
         var root = new Grid();
@@ -99,18 +100,11 @@ public sealed class WidgetSettingsWindow : Window
         title.Margin = new Thickness(10, 0, 0, 0);
         title.VerticalAlignment = VerticalAlignment.Center;
 
-        var close = new GlassButton
-        {
-            Icon = IconKind.Close,
-            Variant = GlassButtonVariant.Ghost,
-            Width = 30,
-            Height = 30,
-            Pad = 6,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center,
-        };
+        var close = WinUi.Button("✕", () => Close(), Palette);
+        close.Padding = new Thickness(10, 5, 10, 5);
+        close.HorizontalAlignment = HorizontalAlignment.Right;
+        close.VerticalAlignment = VerticalAlignment.Center;
         System.Windows.Automation.AutomationProperties.SetName(close, "关闭设置");
-        close.Click += (_, _) => Close();
 
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
@@ -130,21 +124,14 @@ public sealed class WidgetSettingsWindow : Window
 
         var sizeState = _settings.State(_owner.Id);
         var sizeIndex = (int)sizeState.Size;
-        var sizeRow = new GlassSegmented
+        page.Children.Add(WinUi.Label("卡片尺寸", Palette));
+        var sizeRow = WinUi.Combo(new[] { "小", "标准", "大" }, sizeIndex, index =>
         {
-            Items = new[] { "小", "标准", "大" },
-            SelectedIndex = sizeIndex,
-            Height = 38,
-            TextSize = 12,
-            Margin = new Thickness(0, 0, 0, 12),
-        };
-        System.Windows.Automation.AutomationProperties.SetName(sizeRow, "卡片尺寸");
-        sizeRow.SelectionChanged += (_, _) =>
-        {
-            sizeState.Size = (WidgetSize)Math.Clamp(sizeRow.SelectedIndex, 0, 2);
+            sizeState.Size = (WidgetSize)Math.Clamp(index, 0, 2);
             Persist();
-        };
-        page.Children.Add(Ui.Label("卡片尺寸", 11, Palette.Secondary));
+        }, Palette, 180);
+        sizeRow.Margin = new Thickness(0, 0, 0, 12);
+        System.Windows.Automation.AutomationProperties.SetName(sizeRow, "卡片尺寸");
         page.Children.Add(sizeRow);
 
         page.Children.Add(ui.Toggle("贴边半隐",
@@ -189,23 +176,15 @@ public sealed class WidgetSettingsWindow : Window
             "同组卡片只显示一张，卡片顶部会出现切换标签"));
 
         var heightRow = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 0, 0, 6) };
-        var resetHeight = new GlassButton
-        {
-            Text = "恢复默认高度",
-            Height = 30,
-            Pad = 12,
-            TextSize = 11,
-            Variant = GlassButtonVariant.Ghost,
-        };
-        resetHeight.Click += (_, _) =>
+        var resetHeight = WinUi.Button("恢复默认高度", () =>
         {
             sizeState.CustomHeight = null;
             Persist();
-        };
+        }, Palette);
         heightRow.Children.Add(resetHeight);
         if (sizeState.CustomHeight is { } height)
         {
-            var current = Ui.Label($"当前 {height:0} dpi", 10, Palette.Tertiary);
+            var current = WinUi.Hint($"当前 {height:0} dpi", Palette);
             current.VerticalAlignment = VerticalAlignment.Center;
             current.Margin = new Thickness(8, 0, 0, 0);
             heightRow.Children.Add(current);
@@ -217,14 +196,10 @@ public sealed class WidgetSettingsWindow : Window
         _owner.BuildSettingsPage(custom, ui);
         if (custom.Children.Count == 0)
         {
-            var empty = Ui.Label("这张卡片没有专属选项，通用项在下方。", 10.5, Palette.Tertiary);
-            empty.TextWrapping = TextWrapping.Wrap;
-            empty.Margin = new Thickness(0, 6, 0, 0);
-            page.Children.Add(empty);
+            page.Children.Add(WinUi.Hint("这张卡片没有专属选项，通用项在上方。", Palette));
         }
 
-        var info = Ui.Label("拖动卡片空白处移动，按住 Alt 可临时关闭吸附；双击卡片折叠。", 10, Palette.Tertiary);
-        info.TextWrapping = TextWrapping.Wrap;
+        var info = WinUi.Hint("拖动卡片空白处移动，按住 Alt 可临时关闭吸附；双击卡片折叠。", Palette);
         info.Margin = new Thickness(0, 14, 0, 0);
         page.Children.Add(info);
         return page;
@@ -233,26 +208,17 @@ public sealed class WidgetSettingsWindow : Window
     private UIElement BuildFooter()
     {
         var grid = new Grid { Margin = new Thickness(0, 10, 0, 0) };
-        var reset = new GlassButton { Text = "重置位置", Height = 32, Pad = 12, TextSize = 11.5 };
-        reset.Click += (_, _) =>
+        var reset = WinUi.Button("重置位置", () =>
         {
             _owner.ResetPlacement(_owner.DefaultPosition);
             Close();
-        };
-        var hide = new GlassButton
-        {
-            Text = "隐藏这张卡片",
-            Height = 32,
-            Pad = 12,
-            TextSize = 11.5,
-            Variant = GlassButtonVariant.Ghost,
-            Margin = new Thickness(8, 0, 0, 0),
-        };
-        hide.Click += (_, _) =>
+        }, Palette);
+        var hide = WinUi.Button("隐藏这张卡片", () =>
         {
             _owner.RequestHide();
             Close();
-        };
+        }, Palette);
+        hide.Margin = new Thickness(8, 0, 0, 0);
 
         var left = new StackPanel { Orientation = Orientation.Horizontal };
         left.Children.Add(reset);

@@ -109,7 +109,8 @@ internal static class UiDump
                 report.AppendLine();
             }
 
-            if (depth < 14) Walk(element, window, report, depth + 1);
+            // WinIsland 式控件（复选框 / 滑杆 / 下拉框）模板嵌套更深，留到 26 层才能看到控件本身。
+            if (depth < 26) Walk(element, window, report, depth + 1);
         }
     }
 

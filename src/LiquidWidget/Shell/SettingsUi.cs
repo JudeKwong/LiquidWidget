@@ -3,20 +3,20 @@ using System.Collections.Generic;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
-using LiquidWidget.Controls;
+using System.Windows.Threading;
 using LiquidWidget.Core;
 
 namespace LiquidWidget.Shell;
 
 /// <summary>
-/// 设置行工厂：控制中心和每张卡片自己的设置窗口共用同一套玻璃行。
-/// 每次改动只写设置并回调 persist，界面刷新由调用方负责。
+/// 设置行工厂：按 WinIsland 的表单样式产出复选框行、滑杆行、输入框与按钮。
+/// 控制中心与每张卡片的设置窗口共用；每次改动只写设置并回调 persist。
 /// </summary>
 public sealed class SettingsUi
 {
     private readonly InkPalette _ink;
     private readonly Action _persist;
-    private readonly Dictionary<string, (GlassSlider Slider, TextBlock Text, Func<double, string> Format)> _sliders = new();
+    private readonly Dictionary<string, WinUi.SliderRow> _sliders = new();
     private bool _syncing;
 
     public SettingsUi(InkPalette ink, Action persist)
@@ -30,268 +30,129 @@ public sealed class SettingsUi
     public StackPanel Section(string title, string? hint = null)
     {
         var panel = new StackPanel();
-        var label = Ui.Label(title, 13, _ink.Primary, FontWeights.SemiBold);
-        label.Margin = new Thickness(0, 14, 0, 2);
-        panel.Children.Add(label);
+        panel.Children.Add(WinUi.Label(title, _ink));
         if (!string.IsNullOrWhiteSpace(hint))
-        {
-            var note = Ui.Label(hint!, 10, _ink.Tertiary);
-            note.TextWrapping = TextWrapping.Wrap;
-            note.Margin = new Thickness(0, 0, 0, 8);
-            panel.Children.Add(note);
-        }
+            panel.Children.Add(WinUi.Hint(hint!, _ink));
         return panel;
     }
 
-    public Grid Toggle(string title, string description, bool value, Action<bool> setter)
+    public FrameworkElement Toggle(string title, string description, bool value, Action<bool> setter)
     {
-        var row = new Grid { Height = 62, Margin = new Thickness(0, 0, 0, 10) };
-        row.Children.Add(new GlassSurface { CornerRadius = 18 });
-
-        var inner = new Grid { Margin = new Thickness(16, 10, 14, 10) };
-        inner.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        inner.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-
-        var text = new StackPanel { VerticalAlignment = VerticalAlignment.Center };
-        text.Children.Add(Ui.Label(title, 12.5, _ink.Primary, FontWeights.Medium));
-        var desc = Ui.Label(description, 10, _ink.Tertiary);
-        desc.TextWrapping = TextWrapping.Wrap;
-        desc.Margin = new Thickness(0, 2, 10, 0);
-        text.Children.Add(desc);
-
-        var toggle = new GlassToggle { IsChecked = value, VerticalAlignment = VerticalAlignment.Center };
-        System.Windows.Automation.AutomationProperties.SetName(toggle, title);
-        toggle.Checked += (_, _) => { if (!_syncing) Apply(() => setter(true)); };
-        toggle.Unchecked += (_, _) => { if (!_syncing) Apply(() => setter(false)); };
-
-        Grid.SetColumn(text, 0);
-        Grid.SetColumn(toggle, 1);
-        inner.Children.Add(text);
-        inner.Children.Add(toggle);
-        row.Children.Add(inner);
-        return row;
+        return WinUi.ToggleRow(title, description, value, v =>
+        {
+            if (_syncing) return;
+            Apply(() => setter(v));
+        }, _ink);
     }
 
-    public Grid Slider(string label, double min, double max, double value, Func<double, string> format, Action<double> setter)
+    public FrameworkElement Slider(string label, double min, double max, double value, Func<double, string> format, Action<double> setter)
         => Slider(label, label, min, max, value, format, setter);
 
-    public Grid Slider(string key, string label, double min, double max, double value, Func<double, string> format, Action<double> setter)
+    public FrameworkElement Slider(string key, string label, double min, double max, double value, Func<double, string> format, Action<double> setter)
     {
-        var panel = new Grid { Margin = new Thickness(0, 0, 0, 6) };
-        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(18) });
-        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(30) });
-
-        var name = Ui.Label(label, 11, _ink.Secondary);
-        var valueText = Ui.Label(format(Math.Clamp(value, min, max)), 11, _ink.Primary, FontWeights.Medium);
-        valueText.HorizontalAlignment = HorizontalAlignment.Right;
-
-        var top = new Grid();
-        top.Children.Add(name);
-        top.Children.Add(valueText);
-
-        var slider = new GlassSlider
+        var row = WinUi.Slider(label, min, max, value, format, v =>
         {
-            Minimum = min,
-            Maximum = max,
-            Value = Math.Clamp(value, min, max),
-            SmallChange = (max - min) / 100,
-            LargeChange = (max - min) / 10,
-            Height = 28,
-        };
-        System.Windows.Automation.AutomationProperties.SetName(slider, label);
-        slider.ValueChanged += (_, e) =>
-        {
-            valueText.Text = format(e.NewValue);
             if (_syncing) return;
-            Apply(() => setter(e.NewValue));
-        };
-
-        Grid.SetRow(top, 0);
-        Grid.SetRow(slider, 1);
-        panel.Children.Add(top);
-        panel.Children.Add(slider);
-        _sliders[key] = (slider, valueText, format);
-        return panel;
+            Apply(() => setter(v));
+        }, _ink);
+        _sliders[key] = row;
+        return row.Root;
     }
 
     /// <summary>批量同步滑杆（换搭配、套预设后调用），不触发写盘。</summary>
     public void SetSlider(string key, double value)
     {
-        if (!_sliders.TryGetValue(key, out var entry)) return;
-        var (slider, text, format) = entry;
+        if (!_sliders.TryGetValue(key, out var row)) return;
         using (Silent())
         {
-            slider.Value = Math.Clamp(value, slider.Minimum, slider.Maximum);
-            text.Text = format(slider.Value);
+            row.Slider.Value = Math.Clamp(value, row.Slider.Minimum, row.Slider.Maximum);
+            row.ValueText.Text = row.Format(row.Slider.Value);
         }
     }
 
-    public Grid Number(string label, int min, int max, int value, string suffix, Action<int> setter) =>
+    public FrameworkElement Number(string label, int min, int max, int value, string suffix, Action<int> setter) =>
         Slider(label, min, max, value, v => $"{(int)Math.Round(v)} {suffix}".Trim(), v => setter((int)Math.Round(v)));
 
-    /// <summary>一组并排的小按钮，用于二选一/三选一。</summary>
-    public Grid Choice(string label, IReadOnlyList<(string Key, string Text)> options, string selected, Action<string> setter)
+    /// <summary>下拉框（WinIsland 的 ComboBox）：二选一 / 三选一。</summary>
+    public FrameworkElement Choice(string label, IReadOnlyList<(string Key, string Text)> options, string selected, Action<string> setter)
     {
-        var panel = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(18) });
-        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(34) });
-
-        var name = Ui.Label(label, 11, _ink.Secondary);
-        Grid.SetRow(name, 0);
-        panel.Children.Add(name);
-
-        var row = new StackPanel { Orientation = Orientation.Horizontal };
-        foreach (var (key, text) in options)
+        var panel = new StackPanel();
+        panel.Children.Add(WinUi.Label(label, _ink));
+        var texts = new List<string>();
+        int selectedIndex = 0;
+        for (int i = 0; i < options.Count; i++)
         {
-            var button = new GlassButton
-            {
-                Text = text,
-                Height = 32,
-                Pad = 12,
-                TextSize = 11.5,
-                Margin = new Thickness(0, 0, 8, 0),
-                Variant = string.Equals(key, selected, StringComparison.OrdinalIgnoreCase)
-                    ? GlassButtonVariant.Primary
-                    : GlassButtonVariant.Default,
-            };
-            button.Click += (_, _) =>
-            {
-                foreach (var child in row.Children)
-                    if (child is GlassButton other) other.Variant = GlassButtonVariant.Default;
-                button.Variant = GlassButtonVariant.Primary;
-                Apply(() => setter(key));
-            };
-            row.Children.Add(button);
+            texts.Add(options[i].Text);
+            if (string.Equals(options[i].Key, selected, StringComparison.OrdinalIgnoreCase)) selectedIndex = i;
         }
-
-        Grid.SetRow(row, 1);
-        panel.Children.Add(row);
+        var combo = WinUi.Combo(texts, selectedIndex, index =>
+        {
+            if (_syncing || index < 0 || index >= options.Count) return;
+            Apply(() => setter(options[index].Key));
+        }, _ink, 220);
+        panel.Children.Add(combo);
         return panel;
     }
 
-    public Grid Text(string label, string value, Action<string> commit, string placeholder = "")
+    public FrameworkElement Text(string label, string value, Action<string> commit, string placeholder = "")
     {
-        var panel = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(18) });
-        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(38) });
+        var panel = new StackPanel { Margin = new Thickness(0, 6, 0, 8) };
+        panel.Children.Add(WinUi.Label(label, _ink));
+        var row = new Grid();
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
+        row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
 
-        var name = Ui.Label(label, 11, _ink.Secondary);
-        Grid.SetRow(name, 0);
-        panel.Children.Add(name);
-
-        var row = new Grid { Height = 38 };
-        row.Children.Add(new GlassSurface { CornerRadius = 19 });
-        var box = new TextBox
-        {
-            Text = value,
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(14, 0, 8, 0),
-            FontSize = 12.5,
-            FontFamily = Ui.TextFont,
-            Foreground = _ink.Primary,
-            CaretBrush = _ink.Accent,
-            SelectionBrush = _ink.Accent,
-            VerticalContentAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 70, 0),
-        };
+        var box = WinUi.Box(value, _ink);
         System.Windows.Automation.AutomationProperties.SetName(box, label);
         if (!string.IsNullOrEmpty(placeholder)) box.ToolTip = placeholder;
-
-        var button = new GlassButton
-        {
-            Text = "保存",
-            Height = 30,
-            Pad = 12,
-            TextSize = 11,
-            Variant = GlassButtonVariant.Ghost,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            VerticalAlignment = VerticalAlignment.Center,
-            Margin = new Thickness(0, 0, 4, 0),
-        };
-        System.Windows.Automation.AutomationProperties.SetName(button, label + " 保存");
-        button.Click += (_, _) => Apply(() => commit(box.Text.Trim()));
+        var button = WinUi.Button("保存", () => Apply(() => commit(box.Text.Trim())), _ink);
+        button.Margin = new Thickness(8, 0, 0, 0);
         box.KeyDown += (_, e) =>
         {
             if (e.Key != System.Windows.Input.Key.Enter) return;
             Apply(() => commit(box.Text.Trim()));
             e.Handled = true;
         };
-
         row.Children.Add(box);
         row.Children.Add(button);
-        Grid.SetRow(row, 1);
         panel.Children.Add(row);
         return panel;
     }
 
     /// <summary>多行文本（每行一个来源/地址），带「保存」按钮。</summary>
-    public Grid Multiline(string label, string value, Action<string> commit, double height = 70)
+    public FrameworkElement Multiline(string label, string value, Action<string> commit, double height = 70)
     {
-        var panel = new Grid { Margin = new Thickness(0, 0, 0, 10) };
-        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(18) });
-        panel.RowDefinitions.Add(new RowDefinition { Height = new GridLength(height) });
-        panel.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });
-
-        var name = Ui.Label(label, 11, _ink.Secondary);
-        Grid.SetRow(name, 0);
-        panel.Children.Add(name);
-
-        var box = new TextBox
-        {
-            Text = value,
-            Background = Brushes.Transparent,
-            BorderThickness = new Thickness(0),
-            Padding = new Thickness(10, 6, 10, 6),
-            FontSize = 11,
-            FontFamily = Ui.TextFont,
-            Foreground = _ink.Primary,
-            CaretBrush = _ink.Accent,
-            SelectionBrush = _ink.Accent,
-            TextWrapping = TextWrapping.Wrap,
-            AcceptsReturn = true,
-            VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
-        };
+        var panel = new StackPanel { Margin = new Thickness(0, 6, 0, 10) };
+        panel.Children.Add(WinUi.Label(label, _ink));
+        var box = WinUi.Box(value, _ink);
+        box.AcceptsReturn = true;
+        box.TextWrapping = TextWrapping.Wrap;
+        box.VerticalContentAlignment = VerticalAlignment.Top;
+        box.Height = height;
+        box.Padding = new Thickness(11, 8, 10, 8);
+        box.VerticalScrollBarVisibility = ScrollBarVisibility.Auto;
         System.Windows.Automation.AutomationProperties.SetName(box, label);
+        panel.Children.Add(box);
 
-        var host = new Grid();
-        host.Children.Add(new GlassSurface { CornerRadius = 14 });
-        host.Children.Add(box);
-        Grid.SetRow(host, 1);
-        panel.Children.Add(host);
-
-        var button = new GlassButton
-        {
-            Text = "保存",
-            Height = 28,
-            Pad = 12,
-            TextSize = 10.5,
-            Variant = GlassButtonVariant.Ghost,
-            HorizontalAlignment = HorizontalAlignment.Right,
-            Margin = new Thickness(0, 6, 0, 0),
-        };
-        button.Click += (_, _) => Apply(() => commit(box.Text.Trim()));
-        Grid.SetRow(button, 2);
+        var button = WinUi.Button("保存", () => Apply(() => commit(box.Text.Trim())), _ink);
+        button.HorizontalAlignment = HorizontalAlignment.Right;
+        button.Margin = new Thickness(0, 8, 0, 0);
         panel.Children.Add(button);
         return panel;
     }
 
     public StackPanel Buttons(params (string Text, Action Click)[] buttons)
     {
-        var row = new StackPanel { Orientation = Orientation.Horizontal, Margin = new Thickness(0, 6, 0, 0) };
+        var row = new StackPanel
+        {
+            Orientation = Orientation.Horizontal,
+            Margin = new Thickness(0, 8, 0, 6),
+        };
         for (int i = 0; i < buttons.Length; i++)
         {
             var (text, click) = buttons[i];
-            var button = new GlassButton
-            {
-                Text = text,
-                Height = 32,
-                Pad = 12,
-                TextSize = 11.5,
-                Margin = new Thickness(i == 0 ? 0 : 8, 0, 0, 0),
-                Variant = i == 0 ? GlassButtonVariant.Default : GlassButtonVariant.Ghost,
-            };
-            button.Click += (_, _) => Apply(click);
+            var button = WinUi.Button(text, () => Apply(click), _ink);
+            if (i > 0) button.Margin = new Thickness(8, 0, 0, 0);
             row.Children.Add(button);
         }
         return row;
@@ -299,9 +160,8 @@ public sealed class SettingsUi
 
     public TextBlock Note(string text)
     {
-        var note = Ui.Label(text, 10, _ink.Tertiary);
-        note.TextWrapping = TextWrapping.Wrap;
-        note.Margin = new Thickness(0, 6, 0, 0);
+        var note = WinUi.Hint(text, _ink);
+        note.Margin = new Thickness(0, 6, 0, 6);
         return note;
     }
 

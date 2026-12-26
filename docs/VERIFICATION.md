@@ -332,9 +332,10 @@ beta 目录在正式版发布后删除。
 
 - 从 WinIslands 迁移 Dock 与顶部菜单栏；两者默认关闭，控制中心新增「Dock」「菜单栏」两个页签（共 7 页）
 - Debug 构建 0 错误；运行冒烟：启用 Dock 时窗口创建成功，工作区底部预留 61px（Dock 胶囊实际高度）；启用菜单栏后顶部预留 28px；关闭后均恢复
-- Release win-x64 单文件自包含发布成功：LiquidWidget-1.0.5-beta1-windows-x64-portable.exe，73,154,002 B（设置界面改版后重新发布），ProductVersion 1.0.5-beta1，FileVersion 1.0.5.0
+- Release win-x64 单文件自包含发布成功：LiquidWidget-1.0.5-beta1-windows-x64-portable.exe，73,159,952 B（设置内容改版后重新发布），ProductVersion 1.0.5-beta1，FileVersion 1.0.5.0
 - --selftest 通过：golden hash 09268A4DD95E087A65E4130C68B001BE6A427908A4B26D1144015B6F6B53B7FB
-- SHA-256：255D9AF84F83F83364B05D55A57F028C631CD3C6B7D2B1EF3FF42D22B83C89E1（本地 SHA256SUMS.txt 已写入）
+- SHA-256：A6C22FD618B60D071035B521B7DD698772EE875DCC6951A98038E3EEA3279A94（本地 SHA256SUMS.txt 已写入）
+- 发布时用户仍有一个 1.0.5-beta1 实例在跑（锁住 exe），按「不杀用户程序」原则把旧 exe 改名为 `…portable.old.exe` 后再写入新包；退出该实例并重启后即可用新界面，旧文件可删
 
 ### 1.0.5beta1 设置界面改版（WinIsland 式）
 
@@ -344,3 +345,12 @@ beta 目录在正式版发布后删除。
 - `--page 0…6` 逐页渲染：退出码 0、`CLIPPED` = 0；内容宽度 526、页面 ScrollViewer 528×529，无横向溢出
 - `--slot <名字>`：自检用独立单实例名，可与正在运行的主实例并行；本次用它避开用户已启动的 1.0.5-beta1 实例
 - 同步把 `Program.VersionText` 从 1.0.4 修正为 1.0.5beta1（与 csproj / CHANGELOG 一致）
+
+### 1.0.5beta1 设置内容改版（WinIsland 表单控件）
+
+- 新增 `Shell/WinUi.cs`：照搬 WinIsland `SettingsWindow.xaml` 的控件样式（CheckBox 18×18 / 圆角 6 / 1.2 边框 / 强调色勾、Slider 4px 轨道 + 14px 拇指、TextBox 圆角 9、Button 圆角 10、ComboBox + 圆角弹出列表），颜色走 `InkPalette` 新增的 Field / FieldBorder / Hover / Card / OnAccent 与 `WinUi.Install` 的画刷键
+- `SettingsUi` 改成 WinIsland 行：Toggle → 复选框 + 缩进说明；Slider/Number → 12px 半粗标签 + 右对齐数值 + 300px 滑杆；Text/Multiline → 圆角输入框 +「保存」按钮；Choice → 下拉框；Buttons → 圆角按钮组
+- 控制中心各页直接用的 GlassButton / GlassToggle / GlassSegmented / GlassCardButton / GlassSurface 行全部换成 WinUi 控件（小组件复选列表、布局方案与规则表单、外观搭配与染色下拉框、官方预设 / 我的预设、维护页按钮、页脚导出导入、标题栏关闭）
+- 每张卡片自己的设置窗口：尺寸 `GlassSegmented` → `WinUi.Combo`；重置位置 / 隐藏 / 恢复默认高度 / 关闭 → `WinUi.Button`；专属项通过 SettingsUi 自动获得同一套样式
+- 修复：把 InkPalette 画刷直接塞进 ResourceDictionary 会被 WPF 冻结，导致墨色切换报只读异常；改为放克隆副本并在 `Ink.Changed` 时整体换新
+- 验证：`--diagnose --slot`（UiDump 深度 14 → 26，否则看不到控件）逐页：布局页 3 复选框 / 1 下拉；外观页 5 复选框 / 10 滑杆 / 2 下拉；全部 `CLIPPED` = 0。UI Automation 枚举设置窗口：25 个 CheckBox（全部卡片名）、搜索 Edit、按钮；窗口 800×730

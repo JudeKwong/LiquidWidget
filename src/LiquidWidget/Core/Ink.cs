@@ -28,6 +28,12 @@ public sealed class InkPalette
     public SolidColorBrush TrackFill { get; } = New();
     public SolidColorBrush Knob { get; } = New();
     public SolidColorBrush Danger { get; } = New();
+    /// <summary>WinIsland 式表单控件的填充底色 / 边框 / 悬停 / 分组卡片底 / 强调色上的文字色。</summary>
+    public SolidColorBrush Field { get; } = New();
+    public SolidColorBrush FieldBorder { get; } = New();
+    public SolidColorBrush Hover { get; } = New();
+    public SolidColorBrush Card { get; } = New();
+    public SolidColorBrush OnAccent { get; } = New();
 
     /// <summary>true = 浅色背景上用的深墨；false = 深色背景上的白墨。</summary>
     public bool DarkInk { get; private set; }
@@ -69,6 +75,11 @@ public sealed class InkPalette
         Set(TrackFill, colors.TrackFill, animate);
         Set(Knob, colors.Knob, animate);
         Set(Danger, colors.Danger, animate);
+        Set(Field, colors.Field, animate);
+        Set(FieldBorder, colors.FieldBorder, animate);
+        Set(Hover, colors.Hover, animate);
+        Set(Card, colors.Card, animate);
+        Set(OnAccent, colors.OnAccent, animate);
     }
 
     /// <summary>用壁纸主色派生出强调色；传 null 恢复主题默认。</summary>
@@ -106,7 +117,8 @@ public sealed class InkPalette
     private readonly record struct InkColors(
         Color Primary, Color Secondary, Color Tertiary, Color Shadow,
         Color Accent, Color AccentSoft, Color FilmTop, Color FilmBottom,
-        Color Stroke, Color Shade, Color Track, Color TrackFill, Color Knob, Color Danger);
+        Color Stroke, Color Shade, Color Track, Color TrackFill, Color Knob, Color Danger,
+        Color Field, Color FieldBorder, Color Hover, Color Card, Color OnAccent);
 
     private static readonly InkColors LightColors = new(
         Primary: Rgb(0xF6, 0xFA, 0xFF, 0xFF),
@@ -122,7 +134,12 @@ public sealed class InkPalette
         Track: Rgb(0xFF, 0xFF, 0xFF, 0x2E),
         TrackFill: Rgb(0xF6, 0xFA, 0xFF, 0xE6),
         Knob: Rgb(0xFF, 0xFF, 0xFF, 0xFF),
-        Danger: Rgb(0xFF, 0x9C, 0x9C, 0xFF));
+        Danger: Rgb(0xFF, 0x9C, 0x9C, 0xFF),
+        Field: Rgb(0x78, 0x78, 0x80, 0x3D),
+        FieldBorder: Rgb(0x54, 0x54, 0x58, 0xA6),
+        Hover: Rgb(0xFF, 0xFF, 0xFF, 0x14),
+        Card: Rgb(0x2C, 0x2C, 0x2E, 0xCC),
+        OnAccent: Rgb(0x0F, 0x13, 0x1A, 0xFF));
 
     private static readonly InkColors DarkColors = new(
         Primary: Rgb(0x0F, 0x13, 0x1A, 0xF5),
@@ -138,7 +155,12 @@ public sealed class InkPalette
         Track: Rgb(0x0B, 0x0E, 0x14, 0x26),
         TrackFill: Rgb(0x0B, 0x0E, 0x14, 0xE0),
         Knob: Rgb(0xFF, 0xFF, 0xFF, 0xFF),
-        Danger: Rgb(0xB4, 0x2B, 0x2B, 0xFF));
+        Danger: Rgb(0xB4, 0x2B, 0x2B, 0xFF),
+        Field: Rgb(0x78, 0x78, 0x80, 0x1F),
+        FieldBorder: Rgb(0x3C, 0x3C, 0x43, 0x2E),
+        Hover: Rgb(0x00, 0x00, 0x00, 0x0D),
+        Card: Rgb(0xFF, 0xFF, 0xFF, 0xDD),
+        OnAccent: Rgb(0xFF, 0xFF, 0xFF, 0xFF));
 
     private static Color Rgb(byte r, byte g, byte b, byte a) => Color.FromArgb(a, r, g, b);
 }
