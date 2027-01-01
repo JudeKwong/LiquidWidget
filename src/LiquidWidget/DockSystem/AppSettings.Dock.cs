@@ -22,6 +22,8 @@ public sealed partial class AppSettings
     public double DockIconSpacing { get; set; } = DockLayoutMath.DefaultSpacing;
     public double DockBottomMargin { get; set; } = DockLayoutMath.DefaultBottomMargin;
     public List<string> DockPinnedApps { get; set; } = DockAppInfo.CreateDefaultPinnedApps();
+    /// <summary>自定义 Dock 应用图标：可执行文件完整路径 → 用户选择的 ico / png / jpg / bmp 图片路径。</summary>
+    public Dictionary<string, string> DockCustomIcons { get; set; } = new(System.StringComparer.OrdinalIgnoreCase);
     public bool DockShowRecents { get; set; } = true;
     public List<string> DockRecentApps { get; set; } = new();
     public bool DockShowAppsEntry { get; set; } = true;
@@ -37,6 +39,7 @@ public sealed partial class AppSettings
     public bool MenuBarShowDate { get; set; } = true;
     public bool MenuBarShowBattery { get; set; } = true;
     public bool MenuBarShowNetwork { get; set; } = true;
+    public bool MenuBarShowBluetooth { get; set; } = true;
     public bool MenuBarShowMonitor { get; set; } = true;
     public bool MenuBarShowWeather { get; set; } = true;
     public bool MenuBarShowVolume { get; set; } = true;

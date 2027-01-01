@@ -280,7 +280,7 @@ public sealed class LaunchpadWindow : Window
         var icon = DockAppInfo.GetIcon(app.PinPath) ?? DockAppInfo.GetIcon(app.LaunchPath);
         if (icon is ImageSource source)
         {
-            stack.Children.Add(new Image { Source = source, Width = 58, Height = 58, Stretch = Stretch.Uniform, SnapsToDevicePixels = false });
+            stack.Children.Add(DockIconAdapter.Create(source, 58));
         }
         else
         {

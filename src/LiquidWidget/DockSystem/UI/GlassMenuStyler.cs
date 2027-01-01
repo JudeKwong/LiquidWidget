@@ -3,6 +3,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using LiquidGlass;
+using LiquidWidget.Core;
 using LiquidWidget.DockSystem.Services;
 
 namespace LiquidWidget.DockSystem.UI;
@@ -46,6 +47,7 @@ internal static class GlassMenuStyler
         var menu = new ContextMenu();
         EnsureStyle(menu);
         ApplyColors(menu, dark);
+        MenuDismissMonitor.Attach(menu);
         glass = AttachGlass(menu, settings);
         return menu;
     }
@@ -55,6 +57,7 @@ internal static class GlassMenuStyler
     {
         return new MenuGlass(menu, tint =>
             GlassMode.IsEnabled(GlassMode.Normalize(settings.Current.LiquidGlassMode))
+                && GpuInfo.Requested
                 && !PerformanceProfile.PreferReducedEffects
                 ? GlassMaterials.Build(settings.Current, GlassSurfaceKind.Menu, tint)
                 : null);

@@ -137,7 +137,54 @@ public static class DockAppInfo
 {
     private static readonly Dictionary<string, string> NameCache = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, ImageSource?> IconCache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, string> CustomIcons = new(StringComparer.OrdinalIgnoreCase);
     private static readonly object Gate = new();
+
+    /// <summary>同步设置里的自定义 Dock 图标（exe 完整路径 → 图片路径）；映射变化时清空图标缓存。</summary>
+    public static void SetCustomIcons(IReadOnlyDictionary<string, string>? map)
+    {
+        var next = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        if (map is not null)
+        {
+            foreach (var pair in map)
+            {
+                var key = (pair.Key ?? string.Empty).Trim().Trim('"');
+                var value = (pair.Value ?? string.Empty).Trim().Trim('"');
+                if (key.Length > 0 && value.Length > 0) next[key] = value;
+            }
+        }
+
+        lock (Gate)
+        {
+            var same = next.Count == CustomIcons.Count;
+            if (same)
+            {
+                foreach (var pair in next)
+                {
+                    if (!CustomIcons.TryGetValue(pair.Key, out var existing)
+                        || !string.Equals(existing, pair.Value, StringComparison.OrdinalIgnoreCase))
+                    {
+                        same = false;
+                        break;
+                    }
+                }
+            }
+            if (same) return;
+            CustomIcons.Clear();
+            foreach (var pair in next) CustomIcons[pair.Key] = pair.Value;
+            IconCache.Clear();
+        }
+    }
+
+    public static bool HasCustomIcon(string? path)
+    {
+        if (string.IsNullOrWhiteSpace(path)) return false;
+        lock (Gate)
+        {
+            return CustomIcons.TryGetValue(path.Trim().Trim('"'), out var custom)
+                && !string.IsNullOrWhiteSpace(custom) && File.Exists(custom);
+        }
+    }
 
     /// <summary>安装目录里常见、默认存在的几个系统程序（首次启动的默认 Dock 固定项）。</summary>
     public static List<string> CreateDefaultPinnedApps()
@@ -210,11 +257,76 @@ public static class DockAppInfo
     public static ImageSource? GetIcon(string? path)
     {
         if (string.IsNullOrWhiteSpace(path)) return null;
+        path = path.Trim().Trim('"');
+        string? custom;
         lock (Gate)
         {
-            if (IconCache.TryGetValue(path, out var cached)) return cached;
+            CustomIcons.TryGetValue(path, out custom);
+        }
+        custom = custom?.Trim().Trim('"');
+        var customAvailable = !string.IsNullOrWhiteSpace(custom) && File.Exists(custom);
+        var key = path;
+        if (customAvailable)
+        {
+            try { key = path + "\u001f" + custom + "\u001f" + File.GetLastWriteTimeUtc(custom!).Ticks; }
+            catch { key = path + "\u001f" + custom; }
+        }
+        lock (Gate)
+        {
+            if (IconCache.TryGetValue(key, out var cached)) return cached;
         }
 
+        ImageSource? image = null;
+        if (customAvailable) image = LoadCustomIcon(custom!);
+        if (image is null) image = LoadExecutableIcon(path);
+
+        lock (Gate)
+        {
+            if (IconCache.Count > 512) IconCache.Clear();
+            IconCache[key] = image;
+        }
+        return image;
+    }
+
+    private static ImageSource? LoadCustomIcon(string path)
+    {
+        try
+        {
+            var bytes = File.ReadAllBytes(path);
+            if (bytes.Length == 0) return null;
+            using var stream = new MemoryStream(bytes, writable: false);
+            var extension = Path.GetExtension(path).ToLowerInvariant();
+            if (extension == ".ico")
+            {
+                var decoder = new IconBitmapDecoder(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad);
+                BitmapFrame? best = null;
+                foreach (var frame in decoder.Frames)
+                {
+                    if (best is null || frame.PixelWidth * frame.PixelHeight > best.PixelWidth * best.PixelHeight)
+                        best = frame;
+                }
+                if (best is null) return null;
+                var copy = best.Clone();
+                copy.Freeze();
+                return copy;
+            }
+
+            var image = new BitmapImage();
+            image.BeginInit();
+            image.CacheOption = BitmapCacheOption.OnLoad;
+            image.StreamSource = stream;
+            image.EndInit();
+            image.Freeze();
+            return image;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static ImageSource? LoadExecutableIcon(string path)
+    {
         ImageSource? image = null;
         try
         {
@@ -231,12 +343,6 @@ public static class DockAppInfo
             }
         }
         catch { image = null; }
-
-        lock (Gate)
-        {
-            if (IconCache.Count > 512) IconCache.Clear();
-            IconCache[path] = image;
-        }
         return image;
     }
 }

@@ -27,6 +27,8 @@ internal static class UiDump
         foreach (Window window in Application.Current.Windows)
         {
             if (!window.IsVisible) continue;
+            // 先跑一轮布局，避免刚重建的 Dock 图标 / 弹出面板在视觉树里仍报告 0,0。
+            window.UpdateLayout();
             var dpi = VisualTreeHelper.GetDpi(window);
             report.AppendLine();
             report.AppendLine($"WINDOW {window.GetType().Name} title='{window.Title}' left={window.Left:0.#} top={window.Top:0.#} " +

@@ -130,6 +130,12 @@ public sealed class LiquidGlassLayer : FrameworkElement
     /// </summary>
     public int IdleIntervalMs { get; set; } = 50;
 
+    /// <summary>
+    /// 本地扩展：材质 / 圆角 / 位置变化后进入 16ms 快速重绘的持续时间（毫秒，默认 700）。
+    /// 大面积表面（如设置窗口）可设为 0，让下一次空闲刷新直接出新帧，避免整窗逐帧重绘。
+    /// </summary>
+    public int RedrawBurstMs { get; set; } = 700;
+
     /// <summary>省电倍数：远程桌面/电池/会议时宿主把它调大，抓屏频率等比下降。</summary>
     public double IdleMultiplier { get; set; } = 1;
 
@@ -144,7 +150,7 @@ public sealed class LiquidGlassLayer : FrameworkElement
     public void RequestRedraw()
     {
         _lastBackdropHash = 0;
-        _fastUntilTicks = Environment.TickCount64 + 700;
+        _fastUntilTicks = RedrawBurstMs > 0 ? Environment.TickCount64 + RedrawBurstMs : 0;
         if (_active) RestartTimer();
         else InvalidateVisual();
     }
@@ -175,7 +181,7 @@ public sealed class LiquidGlassLayer : FrameworkElement
     protected override void OnRenderSizeChanged(SizeChangedInfo sizeInfo)
     {
         base.OnRenderSizeChanged(sizeInfo);
-        _fastUntilTicks = Environment.TickCount64 + 700;
+        _fastUntilTicks = RedrawBurstMs > 0 ? Environment.TickCount64 + RedrawBurstMs : 0;
     }
 
     private void Update()

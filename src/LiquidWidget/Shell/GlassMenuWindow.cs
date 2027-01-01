@@ -1,9 +1,11 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Threading;
 using LiquidWidget.Controls;
@@ -40,6 +42,8 @@ public sealed class GlassMenuWindow : Window
     private bool _closing;
     private bool _noActivate;
     private long _revealGeneration;
+    private readonly DispatcherTimer _outsideTimer;
+    private bool _watchLeft, _watchRight, _watchMiddle;
 
     private sealed class Row
     {
@@ -67,6 +71,7 @@ public sealed class GlassMenuWindow : Window
 
         _chrome = new GlassChrome(this, settings, 14, new Thickness(EdgePadding, EdgePadding - 1, EdgePadding, EdgePadding - 1));
         _chrome.Glass.IdleIntervalMs = 600;
+        _chrome.Glass.RedrawBurstMs = 0;
         Content = _chrome.Root;
         _chrome.Content.Children.Add(_host);
 
@@ -82,6 +87,9 @@ public sealed class GlassMenuWindow : Window
             if (_sub is { IsVisible: true } && (_sub.IsMouseOver || IsMouseOver)) return;
             HideSubmenu();
         };
+
+        _outsideTimer = new DispatcherTimer(DispatcherPriority.Input) { Interval = TimeSpan.FromMilliseconds(25) };
+        _outsideTimer.Tick += (_, _) => CheckOutsideClick();
 
         SourceInitialized += (_, _) =>
         {
@@ -179,6 +187,7 @@ public sealed class GlassMenuWindow : Window
         _chrome.Glass.IdleIntervalMs = 16;
         _chrome.Activate(_settings);
         RevealWhenComposited();
+        if (_parent is null) StartOutsideWatch();
     }
 
     private void RevealWhenComposited()
@@ -356,6 +365,7 @@ public sealed class GlassMenuWindow : Window
     {
         if (_closing) return;
         _closing = true;
+        _outsideTimer.Stop();
         _closeSubTimer.Stop();
         _revealGeneration++;
         if (_sub is { IsVisible: true }) _sub.HideMenu();
@@ -365,6 +375,50 @@ public sealed class GlassMenuWindow : Window
         _rows.Clear();
         _selected = -1;
     }
+
+    private void StartOutsideWatch()
+    {
+        _watchLeft = IsKeyDown(0x01);
+        _watchRight = IsKeyDown(0x02);
+        _watchMiddle = IsKeyDown(0x04);
+        _outsideTimer.Start();
+    }
+
+    private void CheckOutsideClick()
+    {
+        if (!IsVisible || _closing) return;
+        var left = IsKeyDown(0x01);
+        var right = IsKeyDown(0x02);
+        var middle = IsKeyDown(0x04);
+        var pressed = (left && !_watchLeft) || (right && !_watchRight) || (middle && !_watchMiddle);
+        _watchLeft = left;
+        _watchRight = right;
+        _watchMiddle = middle;
+        if (!pressed || !GetCursorPos(out var point)) return;
+
+        var root = GetAncestor(WindowFromPoint(point), 2);
+        var own = new WindowInteropHelper(this).Handle;
+        if (root == own) return;
+        if (_sub is { IsVisible: true } && root == new WindowInteropHelper(_sub).Handle) return;
+        HideMenu();
+    }
+
+    private static bool IsKeyDown(int vk) => (GetAsyncKeyState(vk) & 0x8000) != 0;
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+
+    [DllImport("user32.dll")]
+    private static extern bool GetCursorPos(out POINT point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr WindowFromPoint(POINT point);
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr GetAncestor(IntPtr hWnd, uint flags);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct POINT { public int X; public int Y; }
 
     private void OnKeyDown(object sender, KeyEventArgs e)
     {

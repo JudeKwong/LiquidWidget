@@ -42,6 +42,18 @@ namespace LiquidWidget.DockSystem.Services
             try { EnsureInit(); Volume.SetMute(muted); }
             catch { }
         }
+
+        public static System.Collections.Generic.List<VolumeService.AudioEndpoint> Endpoints()
+        {
+            try { EnsureInit(); return Volume.Endpoints(); }
+            catch { return new System.Collections.Generic.List<VolumeService.AudioEndpoint>(); }
+        }
+
+        public static string? CycleDefaultOutput()
+        {
+            try { EnsureInit(); return Volume.CycleDefault(); }
+            catch { return null; }
+        }
     }
 
     /// <summary>菜单栏控制中心用的快捷开关适配：无线电（Windows.Devices.Radios）+ 系统夜间模式 + 静音。</summary>

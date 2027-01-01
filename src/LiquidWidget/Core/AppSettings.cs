@@ -344,6 +344,18 @@ public sealed partial class AppSettings
             DockMagnificationRange = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultRange;
             DockBottomMargin = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultBottomMargin;
         }
+        else if (Math.Abs(DockIconSize - 36.0) < 0.01
+            && Math.Abs(DockIconSpacing - 2.0) < 0.01
+            && Math.Abs(DockMagnification - 1.55) < 0.01
+            && Math.Abs(DockMagnificationRange - 112.0) < 0.01
+            && Math.Abs(DockBottomMargin + 5.0) < 0.01)
+        {
+            DockIconSize = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultIconSize;
+            DockIconSpacing = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultSpacing;
+            DockMagnification = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultMagnification;
+            DockMagnificationRange = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultRange;
+            DockBottomMargin = LiquidWidget.DockSystem.Services.DockLayoutMath.DefaultBottomMargin;
+        }
         if ((string.Equals(Version, "1.0.5beta1", StringComparison.OrdinalIgnoreCase)
              || string.Equals(Version, "1.0.5-beta1", StringComparison.OrdinalIgnoreCase))
             && Math.Abs(MenuBarHeight - 28.0) < 0.001)

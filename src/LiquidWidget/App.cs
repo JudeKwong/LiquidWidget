@@ -66,6 +66,7 @@ internal sealed class App : Application
         _store = new SettingsStore();
         var settings = _store.Load();
         if (string.IsNullOrWhiteSpace(settings.City)) settings.City = "北京";
+        LiquidWidget.DockSystem.Services.DockAppInfo.SetCustomIcons(settings.DockCustomIcons);
         GlassMenuWindow.Settings = settings;
         GlassTextMenu.Install();
         _dockSettings = new LiquidWidget.DockSystem.Services.SettingsService(_store);
@@ -97,6 +98,8 @@ internal sealed class App : Application
 
     private void OnStoreSaved(object? sender, EventArgs e)
     {
+        if (_store is not null)
+            LiquidWidget.DockSystem.Services.DockAppInfo.SetCustomIcons(_store.Settings.DockCustomIcons);
         _dockTheme?.Refresh();
         _dockSettings?.NotifyChanged();
         SyncDockWindows();
@@ -280,6 +283,11 @@ internal sealed class App : Application
             acceptTimer.Start();
         }
         Console.WriteLine($"render: {Core.GpuInfo.Describe()} · 硬件加速={(Core.GpuInfo.Active ? "开" : "关")}");
+        if (_dockSettings is not null)
+        {
+            var ds = _dockSettings.Current;
+            Console.WriteLine($"dock: icon={ds.DockIconSize:0.##} spacing={ds.DockIconSpacing:0.##} customIcons={ds.DockCustomIcons?.Count ?? 0}");
+        }
         if (Array.Exists(_args, a => a.Equals("--tray", StringComparison.OrdinalIgnoreCase)))
             Dispatcher.BeginInvoke(new Action(() => _tray?.OpenMenuForTest()));
 
@@ -369,6 +377,23 @@ internal sealed class App : Application
             timer.Stop();
             try
             {
+                if (Array.Exists(_args, a => a.Equals("--probe-flyouts", StringComparison.OrdinalIgnoreCase))
+                    && _menuBarWindow is not null)
+                    Console.WriteLine("flyouts: " + _menuBarWindow.ProbeFlyouts());
+                if (Array.Exists(_args, a => a.Equals("--probe-dock", StringComparison.OrdinalIgnoreCase))
+                    && _dockWindow is not null)
+                    Console.WriteLine("dock layout: " + _dockWindow.ProbeLayout());
+                if (Array.Exists(_args, a => a.Equals("--probe-menus", StringComparison.OrdinalIgnoreCase))
+                    && _menuBarWindow is not null)
+                {
+                    var opened = _menuBarWindow.ProbeOpenNetworkFlyout();
+                    var barHandle = new System.Windows.Interop.WindowInteropHelper(_menuBarWindow).Handle;
+                    var dockHandle = _dockWindow is null ? IntPtr.Zero
+                        : new System.Windows.Interop.WindowInteropHelper(_dockWindow).Handle;
+                    Console.WriteLine($"menu probe: opened={opened} onBarDismiss={LiquidWidget.DockSystem.UI.MenuDismissMonitor.ShouldDismissForRoot(barHandle)} onDockDismiss={LiquidWidget.DockSystem.UI.MenuDismissMonitor.ShouldDismissForRoot(dockHandle)}");
+                    LiquidWidget.DockSystem.UI.MenuDismissMonitor.DismissAllForTest();
+                    Console.WriteLine($"menu probe: activeOpenAfterOutside={_menuBarWindow.ProbeActiveMenuOpen}");
+                }
                 var path = Diagnostics.UiDump.WriteAll(folder);
                 Console.WriteLine("ui dump: " + path);
                 Console.WriteLine($"backdrop patches: {Shell.GlassChrome.PatchCount}");

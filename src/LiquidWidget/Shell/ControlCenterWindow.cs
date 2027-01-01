@@ -68,7 +68,7 @@ public sealed class ControlCenterWindow : Window
         // 与 WinIslands 设置窗口一致：24px 圆角、1px 窗沿、主题底色 25% 色罩叠在液态玻璃上；
         // 禁用排除抓屏 / 玻璃失败时退回 #1C1C1E（深色）或 #F2F2F7（浅色）不透明底板。
         _chrome = new GlassChrome(this, settings, 24, new Thickness(24, 14, 24, 14), settingsSurface: true);
-        _chrome.Glass.IdleIntervalMs = GpuInfo.Active ? 800 : 1600;
+        _chrome.Glass.IdleIntervalMs = 1400;
         Content = _chrome.Root;
         WinUi.Install(this, Palette);
 
@@ -98,7 +98,7 @@ public sealed class ControlCenterWindow : Window
         Loaded += (_, _) =>
         {
             _chrome.Activate(_settings);
-            if (!GpuInfo.Active) _chrome.Glass.IdleIntervalMs = Math.Max(1600, _chrome.Glass.IdleIntervalMs * 2);
+            if (!GpuInfo.Active) _chrome.Glass.IdleIntervalMs = 2800;
             UpdateStatus();
         };
         IsVisibleChanged += (_, _) =>
@@ -411,7 +411,7 @@ public sealed class ControlCenterWindow : Window
         ("Dock 图标大小与间距", 5, "Dock 图标 大小 间距 紧凑 缩小 放大倍率"),
         ("Dock 图标效果（放大 / 光照 / 选择）", 5, "Dock 图标 效果 放大 光照 选择 关闭"),
         ("菜单栏开关与外观", 6, "菜单栏 顶部 透明 高度 不透明度"),
-        ("菜单栏系统监视 / 天气 / 音量", 6, "菜单栏 CPU 内存 监视 天气 温度 音量 音量条"),
+        ("菜单栏蓝牙 / 系统监视 / 天气 / 音量", 6, "菜单栏 蓝牙 CPU 内存 监视 天气 温度 音量 音量条"),
     };
 
     /// <summary>设置搜索：匹配标题或关键字，列出前 8 条，点一条跳到对应页。</summary>
@@ -549,7 +549,7 @@ public sealed class ControlCenterWindow : Window
         var page = NewPage("Dock", "底部程序坞，默认关闭。开启后会在屏幕底部显示一条 macOS 风格的 Dock。");
         page.Children.Add(_ui!.Toggle("启用 Dock", "默认关闭。打开后创建底部 Dock；关闭即移除。", _settings.DockEnabled, v => _settings.DockEnabled = v));
 
-        page.Children.Add(_ui.Section("图标大小与间距", "拖动立即生效；紧凑默认：图标 36 DIP、间距 2 DIP、放大 1.55×、范围 112 DIP。"));
+        page.Children.Add(_ui.Section("图标大小与间距", "拖动立即生效；默认：图标 34 DIP、间距 6 DIP、放大 1.55×、范围 112 DIP。"));
         page.Children.Add(_ui.Slider("图标大小", 24, 96, _settings.DockIconSize, v => $"{v:0} DIP", v => _settings.DockIconSize = v));
         page.Children.Add(_ui.Slider("图标间距", 0, 24, _settings.DockIconSpacing, v => $"{v:0} DIP", v => _settings.DockIconSpacing = v));
 
@@ -630,6 +630,7 @@ public sealed class ControlCenterWindow : Window
         page.Children.Add(_ui.Toggle("显示日期", "", _settings.MenuBarShowDate, v => _settings.MenuBarShowDate = v));
         page.Children.Add(_ui.Toggle("显示电量", "设备有电池时显示。", _settings.MenuBarShowBattery, v => _settings.MenuBarShowBattery = v));
         page.Children.Add(_ui.Toggle("显示网络状态", "", _settings.MenuBarShowNetwork, v => _settings.MenuBarShowNetwork = v));
+        page.Children.Add(_ui.Toggle("显示蓝牙", "显示蓝牙开关与状态面板。", _settings.MenuBarShowBluetooth, v => _settings.MenuBarShowBluetooth = v));
         page.Children.Add(_ui.Toggle("显示 CPU / 内存监视", "显示实时 CPU 与内存占用，点击查看磁盘、网络速率与运行时间。", _settings.MenuBarShowMonitor, v => _settings.MenuBarShowMonitor = v));
         page.Children.Add(_ui.Toggle("显示天气", "显示缓存或自动刷新的城市温度，点击查看详情。", _settings.MenuBarShowWeather, v => _settings.MenuBarShowWeather = v));
         page.Children.Add(_ui.Toggle("显示音量", "显示系统音量图标，点击展开控制中心与音量滑块。", _settings.MenuBarShowVolume, v => _settings.MenuBarShowVolume = v));
@@ -1339,7 +1340,7 @@ public sealed class ControlCenterWindow : Window
         gpuLine.Margin = new Thickness(0, 0, 0, 8);
         page.Children.Add(gpuLine);
 
-        page.Children.Add(_ui!.Toggle("硬件加速", "默认开启：界面合成、模糊与缩放交给 GPU（WPF D3D 管线）。关掉后强制软件渲染，适合远程桌面、虚拟机或显卡驱动异常的机器；改动需重启生效。",
+        page.Children.Add(_ui!.Toggle("硬件加速", "默认开启。唯一开关：同时控制液态玻璃、顶部菜单栏、Dock 与所有右键菜单的 WPF 硬件合成；关闭后这些界面统一回退到轻量不透明外观与软件渲染，适合远程桌面、虚拟机或显卡驱动异常的机器。改动需重启生效。",
             _settings.HardwareAcceleration, value =>
             {
                 _settings.HardwareAcceleration = value;
@@ -1350,7 +1351,7 @@ public sealed class ControlCenterWindow : Window
             }));
 
         page.Children.Add(_ui.Buttons(("立即重启应用", () => App.Restart())));
-        page.Children.Add(_ui.Note("说明：玻璃的逐像素折射公式由 CPU 合成（金色哈希锁定的就是这条路径），硬件加速负责 WPF 的画面合成与上屏。软件渲染模式下卡片会自动降帧，避免占满一个核。"));
+        page.Children.Add(_ui.Note("说明：玻璃的逐像素折射公式由 CPU 合成（金色哈希锁定的就是这条路径），硬件加速负责 WPF 的画面合成、模糊与上屏，菜单栏和右键菜单也共用这一条管线。关闭后一切玻璃表面改用不透明回退，并减少重绘，避免占满一个核。"));
 
         page.Children.Add(_ui.Toggle("启动时检查更新", "打开控制中心时静默向 GitHub 查询一次正式版更新。", _settings.AutoCheckUpdate, value =>
         {
@@ -1644,14 +1645,13 @@ public sealed class ControlCenterWindow : Window
     protected override void OnActivated(EventArgs e)
     {
         base.OnActivated(e);
-        // 交互时 1.25fps 的玻璃刷新；失去焦点后降到 0.25fps，把 CPU 让给前台程序。
-        _chrome.Glass.IdleIntervalMs = GpuInfo.Active ? 800 : 1600;
-        _chrome.Glass.RequestRedraw();
+        // 960×840 的大图层不再进入 16ms 快循环：激活时约 0.7fps，失焦后约 0.17fps，把 UI 线程让给前台程序。
+        _chrome.Glass.IdleIntervalMs = GpuInfo.Active ? 1400 : 2800;
     }
 
     protected override void OnDeactivated(EventArgs e)
     {
         base.OnDeactivated(e);
-        _chrome.Glass.IdleIntervalMs = GpuInfo.Active ? 4000 : 8000;
+        _chrome.Glass.IdleIntervalMs = GpuInfo.Active ? 6000 : 10000;
     }
 }

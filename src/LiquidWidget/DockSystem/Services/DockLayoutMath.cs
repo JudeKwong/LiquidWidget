@@ -11,8 +11,8 @@ namespace LiquidWidget.DockSystem.Services;
 public static class DockLayoutMath
 {
     // 初版沿用了 MyDockFinder config 的 45 / 128 / 3，但实际桌面观感偏大；
-    // 现在改为紧凑默认（36 / 1.55× / 间距 2 / 范围 112），用户仍可在 Dock 设置里自由调整。
-    public const double DefaultIconSize = 36.0;
+    // 现在改为默认（图标 34 / 1.55× / 间距 6 / 范围 112），用户仍可在 Dock 设置里自由调整。
+    public const double DefaultIconSize = 34.0;
     public const double MinIconSize = 24.0;
     public const double MaxIconSize = 96.0;
     public const double DefaultMagnification = 1.55;
@@ -21,7 +21,7 @@ public static class DockLayoutMath
     public const double DefaultRange = 112.0;
     public const double MinRange = 50.0;
     public const double MaxRange = 320.0;
-    public const double DefaultSpacing = 2.0;
+    public const double DefaultSpacing = 6.0;
     public const double MinSpacing = 0.0;
     public const double MaxSpacing = 24.0;
     public const double DefaultBottomMargin = -5.0;

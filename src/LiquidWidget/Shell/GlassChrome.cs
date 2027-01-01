@@ -68,6 +68,7 @@ public sealed class GlassChrome
         // 应用有明确的深/浅主题：墨色与色罩不再跟随壁纸亮度来回切换，保证整个界面一致。
         Ink = new InkPalette(settings.IsLightTheme);
         Glass = new LiquidGlassLayer { CornerRadius = radius, Material = MaterialFor(settings) };
+        if (settingsSurface) Glass.RedrawBurstMs = 0;
         Glass.BackdropPatcher = PatchBackdrop;
 
         _fallback = new Border
@@ -155,7 +156,8 @@ public sealed class GlassChrome
 
         bool want = settings.ExcludeFromCapture;
         bool excluded = DesktopBackdropCapture.ExcludeFromCapture(handle, want);
-        Glass.IsActive = want && excluded;
+        // 唯一的「硬件加速」开关也决定是否启用需要逐帧抓屏的玻璃表面；关闭后全部走轻量不透明回退。
+        Glass.IsActive = GpuInfo.Requested && want && excluded;
         SetFallback(!Glass.IsActive || Glass.HasFailed);
         if (Glass.IsActive) Glass.RequestRedraw();
     }
@@ -448,9 +450,9 @@ public sealed class GlassChrome
         {
             var selfHandle = new WindowInteropHelper(_window).Handle;
             if (selfHandle == IntPtr.Zero) return;
-            var order = ZOrderTable();
-            if (!order.TryGetValue(selfHandle, out int selfIndex)) return;
-
+            // 第一遍只做可见性与屏幕矩形重叠快检；没有任何下层玻璃窗口重叠时
+            // 不取 Z 序、不渲染任何快照，静止时几乎零开销。
+            var overlaps = new List<(GlassChrome Chrome, IntPtr Handle, int X, int Y, int W, int H, int Left, int Top, int Right, int Bottom)>();
             foreach (var chrome in Lives.ToArray())
             {
                 if (ReferenceEquals(chrome, this) || chrome._patching) continue;
@@ -459,8 +461,7 @@ public sealed class GlassChrome
                 if (!window.IsVisible || window.WindowState == WindowState.Minimized || window.Opacity <= 0.01) continue;
 
                 var handle = new WindowInteropHelper(window).Handle;
-                if (handle == IntPtr.Zero || !order.TryGetValue(handle, out int otherIndex)) continue;
-                if (otherIndex < selfIndex) continue; // 在我的上面：它本来就会盖住我
+                if (handle == IntPtr.Zero) continue;
 
                 int x, y, w, h;
                 try
@@ -483,6 +484,20 @@ public sealed class GlassChrome
                 int right = Math.Min(screenX + width, x + w);
                 int bottom = Math.Min(screenY + height, y + h);
                 if (right <= left || bottom <= top) continue;
+                overlaps.Add((chrome, handle, x, y, w, h, left, top, right, bottom));
+            }
+            if (overlaps.Count == 0) return;
+
+            var order = ZOrderTable();
+            if (!order.TryGetValue(selfHandle, out int selfIndex)) return;
+            foreach (var overlap in overlaps)
+            {
+                if (!order.TryGetValue(overlap.Handle, out int otherIndex)) continue;
+                if (otherIndex < selfIndex) continue; // 在我的上面：它本来就会盖住我
+
+                var chrome = overlap.Chrome;
+                var (x, y, w, h) = (overlap.X, overlap.Y, overlap.W, overlap.H);
+                var (left, top, right, bottom) = (overlap.Left, overlap.Top, overlap.Right, overlap.Bottom);
 
                 var snapshot = chrome.RenderSnapshot(w, h);
                 if (snapshot is null) continue;

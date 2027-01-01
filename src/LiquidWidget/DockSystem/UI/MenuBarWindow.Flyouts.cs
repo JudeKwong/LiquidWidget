@@ -22,9 +22,10 @@ namespace LiquidWidget.DockSystem.UI;
 public partial class MenuBarWindow
 {
     private ContextMenu? _calendarMenu, _batteryMenu, _networkMenu, _controlCenterMenu, _backgroundAppsMenu;
-    private ContextMenu? _monitorMenu, _weatherMenu;
+    private ContextMenu? _monitorMenu, _weatherMenu, _volumeMenu, _bluetoothMenu;
     private MenuItem? _calendarHost, _batteryHost, _networkHost, _controlCenterHost, _backgroundAppsHost;
-    private MenuItem? _monitorHost, _weatherHost;
+    private MenuItem? _monitorHost, _weatherHost, _volumeHost, _bluetoothHost;
+    private readonly Dictionary<ContextMenu, DateTime> _flyoutWarmAt = new();
     private DockAppsWindow? _searchWindow;
 
     private bool IsZh => (Localization.CurrentLanguage ?? "zh-CN").StartsWith("zh", StringComparison.OrdinalIgnoreCase);
@@ -73,8 +74,22 @@ public partial class MenuBarWindow
     private void ShowFlyout(ref ContextMenu? menu, ref MenuItem? host, Button anchor, Func<FrameworkElement> build)
     {
         EnsureFlyout(ref menu, ref host, anchor);
-        var content = build();
-        host!.Header = content;
+        FrameworkElement content;
+        var maxAge = ReferenceEquals(menu, _networkMenu) || ReferenceEquals(menu, _backgroundAppsMenu)
+            ? TimeSpan.FromSeconds(20)
+            : TimeSpan.FromSeconds(5);
+        if (host!.Header is FrameworkElement warmed
+            && _flyoutWarmAt.TryGetValue(menu!, out var warmedAt)
+            && DateTime.UtcNow - warmedAt <= maxAge)
+        {
+            content = warmed;
+            _flyoutWarmAt.Remove(menu!);
+        }
+        else
+        {
+            content = build();
+            host.Header = content;
+        }
         menu!.PlacementTarget = anchor;
         menu.Placement = PlacementMode.Bottom;
         var width = double.IsFinite(content.Width) && content.Width > 0 ? content.Width : 260;
@@ -83,8 +98,108 @@ public partial class MenuBarWindow
         menu.VerticalOffset = 3;
         _activeMenu = menu;
         _activeMenuAnchor = anchor;
+        _menuMouseWasDown = IsAnyMouseButtonDown();
         menu.IsOpen = true;
     }
+
+    private void PutWarmContent(ContextMenu menu, MenuItem host, FrameworkElement content)
+    {
+        host.Header = content;
+        _flyoutWarmAt[menu] = DateTime.UtcNow;
+    }
+
+    /// <summary>鼠标悬停到菜单栏按钮上时预先构建该按钮的详情面板，点击时直接显示。</summary>
+    private void WarmFlyoutForButton(Button anchor)
+    {
+        if (!IsLoaded) return;
+        try
+        {
+            if (ReferenceEquals(anchor, BtnDate) || ReferenceEquals(anchor, BtnClock))
+            {
+                EnsureFlyout(ref _calendarMenu, ref _calendarHost, BtnDate);
+                PutWarmContent(_calendarMenu!, _calendarHost!, BuildCalendarContent());
+            }
+            else if (ReferenceEquals(anchor, BtnBattery))
+            {
+                EnsureFlyout(ref _batteryMenu, ref _batteryHost, BtnBattery);
+                PutWarmContent(_batteryMenu!, _batteryHost!, BuildBatteryContent());
+            }
+            else if (ReferenceEquals(anchor, BtnNetwork))
+            {
+                EnsureFlyout(ref _networkMenu, ref _networkHost, BtnNetwork);
+                PutWarmContent(_networkMenu!, _networkHost!, BuildNetworkContent());
+            }
+            else if (ReferenceEquals(anchor, BtnControlCenter))
+            {
+                EnsureFlyout(ref _controlCenterMenu, ref _controlCenterHost, BtnControlCenter);
+                PutWarmContent(_controlCenterMenu!, _controlCenterHost!, BuildControlCenterContent());
+            }
+            else if (ReferenceEquals(anchor, BtnVolume))
+            {
+                EnsureFlyout(ref _volumeMenu, ref _volumeHost, BtnVolume);
+                PutWarmContent(_volumeMenu!, _volumeHost!, BuildVolumeContent());
+            }
+            else if (ReferenceEquals(anchor, BtnBluetooth))
+            {
+                EnsureFlyout(ref _bluetoothMenu, ref _bluetoothHost, BtnBluetooth);
+                PutWarmContent(_bluetoothMenu!, _bluetoothHost!, BuildBluetoothContent());
+            }
+            else if (ReferenceEquals(anchor, BtnMonitor))
+            {
+                EnsureFlyout(ref _monitorMenu, ref _monitorHost, BtnMonitor);
+                PutWarmContent(_monitorMenu!, _monitorHost!, BuildMonitorContent());
+            }
+            else if (ReferenceEquals(anchor, BtnWeather))
+            {
+                EnsureFlyout(ref _weatherMenu, ref _weatherHost, BtnWeather);
+                PutWarmContent(_weatherMenu!, _weatherHost!, BuildWeatherContent());
+            }
+            else if (ReferenceEquals(anchor, BtnBackgroundApps))
+            {
+                EnsureFlyout(ref _backgroundAppsMenu, ref _backgroundAppsHost, BtnBackgroundApps);
+                PutWarmContent(_backgroundAppsMenu!, _backgroundAppsHost!, BuildBackgroundAppsContent());
+            }
+        }
+        catch { /* 预加载失败时点击仍会按需构建 */ }
+    }
+
+    /// <summary>菜单栏显示后空闲时一次性创建所有弹出菜单并预热模板；Wi‑Fi 列表也会提前扫描。</summary>
+    private void PreloadFlyouts()
+    {
+        if (!IsLoaded) return;
+        EnsureFlyout(ref _calendarMenu, ref _calendarHost, BtnDate);
+        EnsureFlyout(ref _batteryMenu, ref _batteryHost, BtnBattery);
+        EnsureFlyout(ref _networkMenu, ref _networkHost, BtnNetwork);
+        EnsureFlyout(ref _controlCenterMenu, ref _controlCenterHost, BtnControlCenter);
+        EnsureFlyout(ref _volumeMenu, ref _volumeHost, BtnVolume);
+        EnsureFlyout(ref _bluetoothMenu, ref _bluetoothHost, BtnBluetooth);
+        EnsureFlyout(ref _monitorMenu, ref _monitorHost, BtnMonitor);
+        EnsureFlyout(ref _weatherMenu, ref _weatherHost, BtnWeather);
+        EnsureFlyout(ref _backgroundAppsMenu, ref _backgroundAppsHost, BtnBackgroundApps);
+
+        foreach (var menu in _menus) menu.ApplyTemplate();
+
+        // 悬停 / 点击时都有内容可显示；Wi‑Fi 扫描现在就开始，结果直接写进已经预热的面板。
+        PutWarmContent(_networkMenu!, _networkHost!, BuildNetworkContent());
+    }
+
+    /// <summary>诊断：返回已创建 / 已预热 / 已绑定模板的详情面板数量。</summary>
+    internal string ProbeFlyouts()
+    {
+        var attached = 0;
+        foreach (var menu in _menus)
+            if (menu.Template is not null) attached++;
+        return $"menus={_menus.Count} templated={attached} warm={_flyoutWarmAt.Count} "
+            + $"networkWarm={_networkHost?.Header is FrameworkElement}";
+    }
+
+    internal bool ProbeOpenNetworkFlyout()
+    {
+        BtnNetwork.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        return _activeMenu?.IsOpen == true;
+    }
+
+    internal bool ProbeActiveMenuOpen => _activeMenu?.IsOpen == true;
 
     // ── 日历（日期 / 时钟） ─────────────────────────────────────
 
@@ -175,6 +290,20 @@ public partial class MenuBarWindow
     {
         var root = new StackPanel { Width = 280 };
         root.Children.Add(FlyLabel(IsZh ? "网络" : "Network", 13.5, true));
+        Button? wifiToggle = null;
+        string WifiLabel() => $"Wi‑Fi：{(QuickSwitchService.IsWifiOn ? (IsZh ? "开" : "On") : (IsZh ? "关" : "Off"))}";
+        wifiToggle = FlyButton(WifiLabel(), async () =>
+        {
+            wifiToggle!.IsEnabled = false;
+            await QuickSwitchService.SetRadioAsync(false, !QuickSwitchService.IsWifiOn);
+            wifiToggle.Content = FlyLabel(WifiLabel(), 12);
+            wifiToggle.IsEnabled = true;
+        });
+        root.Children.Add(wifiToggle);
+        _ = QuickSwitchService.RefreshRadiosAsync().ContinueWith(_ => Dispatcher.BeginInvoke(new Action(() =>
+        {
+            try { wifiToggle.Content = FlyLabel(WifiLabel(), 12); } catch { }
+        })), TaskScheduler.Default);
         var online = false;
         try { online = NetworkInterface.GetIsNetworkAvailable(); } catch { }
         root.Children.Add(FlyLabel(online ? (IsZh ? "已连接" : "Connected") : (IsZh ? "未连接" : "Not connected"), 12, false, 0.85));
@@ -455,7 +584,115 @@ public partial class MenuBarWindow
 
     // ── 系统音量状态项 ──────────────────────────────────────────
 
-    private void VolumeButton_Click(object sender, RoutedEventArgs e) => ControlCenterButton_Click(sender, e);
+    private void VolumeButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button b) ShowFlyout(ref _volumeMenu, ref _volumeHost, b, BuildVolumeContent);
+    }
+
+    private FrameworkElement BuildVolumeContent()
+    {
+        var root = new StackPanel { Width = 286 };
+        root.Children.Add(FlyLabel(IsZh ? "声音" : "Sound", 13.5, true));
+        var status = FlyLabel(string.Empty, 12, false, 0.82);
+        root.Children.Add(status);
+
+        Button? mute = null;
+        void RefreshState()
+        {
+            var volume = SystemVolume.GetVolume();
+            var muted = SystemVolume.IsMuted();
+            status.Text = volume is null
+                ? (IsZh ? "音频服务不可用" : "Audio service unavailable")
+                : muted ? (IsZh ? "已静音" : "Muted")
+                : $"{(IsZh ? "音量" : "Volume")} {Math.Round(volume.Value * 100):0}%";
+            if (mute is not null)
+                mute.Content = FlyLabel($"{(IsZh ? "静音" : "Mute")}：{(muted ? (IsZh ? "开" : "On") : (IsZh ? "关" : "Off"))}", 12);
+        }
+        mute = FlyButton(string.Empty, () =>
+        {
+            QuickSwitchService.ToggleMute();
+            RefreshState();
+        });
+        RefreshState();
+        root.Children.Add(mute);
+
+        root.Children.Add(FlyLabel(IsZh ? "音量" : "Volume", 11.5, true, 0.7));
+        var value = Math.Clamp((SystemVolume.GetVolume() ?? 0.5) * 100.0, 0, 100);
+        var percent = FlyLabel($"{value:0}%", 11, false, 0.65);
+        var slider = new Slider
+        {
+            Minimum = 0,
+            Maximum = 100,
+            Width = 256,
+            Margin = new Thickness(0, 2, 0, 2),
+            IsMoveToPointEnabled = true,
+            Value = value,
+        };
+        slider.ValueChanged += (_, args) =>
+        {
+            percent.Text = $"{args.NewValue:0}%";
+            try { SystemVolume.SetVolume(Math.Clamp(args.NewValue / 100.0, 0, 1)); } catch { /* 忽略 */ }
+            RefreshState();
+        };
+        root.Children.Add(slider);
+        root.Children.Add(percent);
+
+        var outputLabel = FlyLabel(string.Empty, 11.5, false, 0.72);
+        var outputText = IsZh ? "输出设备" : "Output";
+        void RefreshOutput(string? justSwitched = null)
+        {
+            if (!string.IsNullOrWhiteSpace(justSwitched))
+            {
+                outputLabel.Text = $"{outputText}：{justSwitched}";
+                return;
+            }
+            var defaultEnd = SystemVolume.Endpoints().FirstOrDefault(e => e.IsDefault);
+            outputLabel.Text = defaultEnd is null
+                ? $"{(IsZh ? "输出设备：未检测到" : "Output: not detected")}"
+                : $"{outputText}：{defaultEnd.Name}";
+        }
+        RefreshOutput();
+        root.Children.Add(outputLabel);
+        root.Children.Add(FlyButton(IsZh ? "切换输出设备" : "Switch output device", () =>
+        {
+            var switched = SystemVolume.CycleDefaultOutput();
+            if (switched is null) outputLabel.Text = IsZh ? "没有其他可切换的播放设备。" : "No other playback device.";
+            else RefreshOutput(switched);
+        }));
+        root.Children.Add(FlyButton(IsZh ? "声音设置…" : "Sound settings…", () => OpenUrl("ms-settings:sound")));
+        return root;
+    }
+
+    // ── 蓝牙状态项 ──────────────────────────────────────────────
+
+    private void BluetoothButton_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is Button b) ShowFlyout(ref _bluetoothMenu, ref _bluetoothHost, b, BuildBluetoothContent);
+    }
+
+    private FrameworkElement BuildBluetoothContent()
+    {
+        var root = new StackPanel { Width = 270 };
+        root.Children.Add(FlyLabel(IsZh ? "蓝牙" : "Bluetooth", 13.5, true));
+        string Label() => $"{(IsZh ? "蓝牙" : "Bluetooth")}：{(QuickSwitchService.IsBluetoothOn ? (IsZh ? "开" : "On") : (IsZh ? "关" : "Off"))}";
+        Button? toggle = null;
+        toggle = FlyButton(Label(), async () =>
+        {
+            toggle!.IsEnabled = false;
+            await QuickSwitchService.SetRadioAsync(true, !QuickSwitchService.IsBluetoothOn);
+            toggle.Content = FlyLabel(Label(), 12);
+            toggle.IsEnabled = true;
+        });
+        root.Children.Add(toggle);
+        _ = QuickSwitchService.RefreshRadiosAsync().ContinueWith(_ => Dispatcher.BeginInvoke(new Action(() =>
+        {
+            try { toggle.Content = FlyLabel(Label(), 12); } catch { }
+        })), TaskScheduler.Default);
+        root.Children.Add(FlyLabel(IsZh ? "管理已配对设备，或从设备发送 / 接收文件。" : "Manage paired devices or send / receive files.", 11.5, false, 0.68));
+        root.Children.Add(FlyButton(IsZh ? "蓝牙和设备设置…" : "Bluetooth & devices settings…", () => OpenUrl("ms-settings:bluetooth")));
+        root.Children.Add(FlyButton(IsZh ? "发送或接收文件…" : "Send or receive files…", () => LaunchTool("fsquirt.exe")));
+        return root;
+    }
 
     // ── 后台应用（托盘位置） ─────────────────────────────────────
 
@@ -505,14 +742,8 @@ public partial class MenuBarWindow
         FrameworkElement iconVisual;
         if (icon is not null)
         {
-            iconVisual = new Image
-            {
-                Source = icon,
-                Width = 24,
-                Height = 24,
-                Stretch = Stretch.Uniform,
-                VerticalAlignment = VerticalAlignment.Center,
-            };
+            iconVisual = DockIconAdapter.Create(icon, 24);
+            iconVisual.VerticalAlignment = VerticalAlignment.Center;
         }
         else
         {

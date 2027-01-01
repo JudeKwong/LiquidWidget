@@ -96,6 +96,9 @@ public partial class MenuBarWindow : Window
     private Geometry? _notchHole;
     private ContextMenu? _activeMenu;
     private Button? _activeMenuAnchor;
+    private bool _menuMouseWasDown;
+    private DateTime _menuRectsAt = DateTime.MinValue;
+    private Button? _hoverWarmButton;
 
     public MenuBarWindow(SettingsService settings, ThemeService theme, MenuBarActions actions)
     {
@@ -159,6 +162,7 @@ public partial class MenuBarWindow : Window
         _gapTimer.Start();
         _menuHoverTimer.Start();
         UpdateIslandGap(force: true);
+        Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, new Action(PreloadFlyouts));
     }
 
     private void OnClosed(object? sender, EventArgs e)
@@ -270,6 +274,7 @@ public partial class MenuBarWindow : Window
         BtnBackgroundApps.Foreground = text;
         BtnBattery.Foreground = text;
         BtnNetwork.Foreground = text;
+        BtnBluetooth.Foreground = text;
         BtnSearch.Foreground = text;
         BtnControlCenter.Foreground = text;
         BtnDate.Foreground = text;
@@ -502,6 +507,7 @@ public partial class MenuBarWindow : Window
         var s = _settings.Current;
         BtnBattery.Visibility = s.MenuBarShowBattery && _hasBattery ? Visibility.Visible : Visibility.Collapsed;
         BtnNetwork.Visibility = s.MenuBarShowNetwork ? Visibility.Visible : Visibility.Collapsed;
+        BtnBluetooth.Visibility = s.MenuBarShowBluetooth ? Visibility.Visible : Visibility.Collapsed;
         BtnMonitor.Visibility = s.MenuBarShowMonitor ? Visibility.Visible : Visibility.Collapsed;
         BtnWeather.Visibility = s.MenuBarShowWeather ? Visibility.Visible : Visibility.Collapsed;
         BtnVolume.Visibility = s.MenuBarShowVolume ? Visibility.Visible : Visibility.Collapsed;
@@ -543,30 +549,74 @@ public partial class MenuBarWindow : Window
     /// </summary>
     private void TrackOpenMenuHover()
     {
-        var menu = _activeMenu;
-        var anchor = _activeMenuAnchor;
-        if (menu is null || anchor is null) return;
-        if (!menu.IsOpen) { _activeMenu = null; _activeMenuAnchor = null; return; }
         if (!IsVisible || _hiddenForFullscreen) return;
         if (!GetCursorPos(out var cursor)) return;
-
         RefreshMenuButtonRects();
+
+        Button? hovered = null;
         foreach (var (button, rect) in _menuButtonRects)
         {
-            if (ReferenceEquals(button, anchor)) continue;
             if (!rect.Contains(cursor.X, cursor.Y)) continue;
+            hovered = button;
+            break;
+        }
 
-            _activeMenu = null;
-            _activeMenuAnchor = null;
-            try { menu.IsOpen = false; } catch { /* 忽略 */ }
-            button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+        var menu = _activeMenu;
+        var anchor = _activeMenuAnchor;
+        var isOpen = menu is not null && menu.IsOpen;
+        if (!isOpen)
+        {
+            if (menu is not null) { _activeMenu = null; _activeMenuAnchor = null; }
+            _menuMouseWasDown = IsAnyMouseButtonDown();
+            if (hovered is null) { _hoverWarmButton = null; return; }
+            if (!ReferenceEquals(hovered, _hoverWarmButton))
+            {
+                _hoverWarmButton = hovered;
+                WarmFlyoutForButton(hovered);
+            }
             return;
+        }
+
+        var down = IsAnyMouseButtonDown();
+        var justPressed = down && !_menuMouseWasDown;
+        _menuMouseWasDown = down;
+        if (anchor is null) { CloseActiveMenu(); return; }
+
+        // 指针移到另一个菜单栏按钮 → 关闭当前菜单并切到目标按钮的菜单。
+        if (hovered is not null && !ReferenceEquals(hovered, anchor))
+        {
+            CloseActiveMenu();
+            _hoverWarmButton = hovered;
+            WarmFlyoutForButton(hovered);
+            hovered.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Primitives.ButtonBase.ClickEvent));
+            return;
+        }
+
+        // 点击菜单栏空白处，或再次点击当前菜单按钮：收回。
+        if (justPressed && (hovered is null || ReferenceEquals(hovered, anchor)))
+        {
+            CloseActiveMenu();
+            _hoverWarmButton = null;
+        }
+    }
+
+    private void CloseActiveMenu()
+    {
+        var menu = _activeMenu;
+        _activeMenu = null;
+        _activeMenuAnchor = null;
+        if (menu is not null)
+        {
+            try { menu.IsOpen = false; } catch { /* 忽略 */ }
         }
     }
 
     /// <summary>缓存菜单栏上可切换按钮的屏幕像素矩形（PointToScreen 与 GetCursorPos 同一坐标）。</summary>
     private void RefreshMenuButtonRects()
     {
+        // 20ms 定时器只需要做矩形比较；每 180ms 刷新一次按钮位置即可，避免频繁 PointToScreen。
+        if ((DateTime.UtcNow - _menuRectsAt).TotalMilliseconds < 180 && _menuButtonRects.Count > 0) return;
+        _menuRectsAt = DateTime.UtcNow;
         _menuButtonRects.Clear();
         void Add(Button? b)
         {
@@ -585,7 +635,11 @@ public partial class MenuBarWindow : Window
         Add(BtnBackgroundApps);
         Add(BtnBattery);
         Add(BtnNetwork);
+        Add(BtnBluetooth);
         Add(BtnControlCenter);
+        Add(BtnVolume);
+        Add(BtnMonitor);
+        Add(BtnWeather);
         Add(BtnDate);
         Add(BtnClock);
         // BtnSearch 打开窗口，不参与悬停切换。
@@ -773,6 +827,7 @@ public partial class MenuBarWindow : Window
         button.ContextMenu.VerticalOffset = 2;
         _activeMenu = button.ContextMenu;
         _activeMenuAnchor = button;
+        _menuMouseWasDown = IsAnyMouseButtonDown();
         button.ContextMenu.IsOpen = true;
     }
 
@@ -1124,4 +1179,12 @@ public partial class MenuBarWindow : Window
 
     [DllImport("user32.dll")]
     private static extern bool GetCursorPos(out POINT lpPoint);
+
+    [DllImport("user32.dll")]
+    private static extern short GetAsyncKeyState(int vKey);
+
+    private static bool IsAnyMouseButtonDown() =>
+        (GetAsyncKeyState(0x01) & 0x8000) != 0
+        || (GetAsyncKeyState(0x02) & 0x8000) != 0
+        || (GetAsyncKeyState(0x04) & 0x8000) != 0;
 }

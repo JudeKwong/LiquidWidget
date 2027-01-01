@@ -116,6 +116,8 @@ internal sealed class MenuGlass : IDisposable
 
         _layer.ResetFailure();
         _layer.CornerRadius = CornerRadius;
+        _layer.IdleIntervalMs = 90;
+        _layer.RedrawBurstMs = 220;
         _layer.Material = material;
         _layer.IsActive = true;
 

@@ -93,6 +93,7 @@ public partial class DockWindow : Window
     private double _pointerX = double.NaN;
     private double _pointerY = double.NaN;
     private int _hoverLabelIndex = -1;
+    private int _hoverLabelMeasuredIndex = -1;
     private bool _contextMenuOpen;
     private bool _shown;
     private double _showProgress;
@@ -110,6 +111,7 @@ public partial class DockWindow : Window
     private int _lastAppBarHeightPx;
 
     private int _dragIndex = -1;
+    private bool _refreshPending;
     private int _dragTarget = -1;
     private Point _dragStart;
     private bool _dragCandidate;
@@ -123,6 +125,9 @@ public partial class DockWindow : Window
     {
         public Border Root = null!;
         public ScaleTransform Scale = null!;
+        public TranslateTransform Translate = null!;
+        public double BaseLeft = double.NaN;
+        public double BaseTop = double.NaN;
         public Border Halo = null!;
         public Ellipse Dot = null!;
     }
@@ -511,7 +516,8 @@ public partial class DockWindow : Window
 
     private async void RefreshRunningApps()
     {
-        if (!IsLoaded || _refreshingRunning) return;
+        if (!IsLoaded) return;
+        if (_refreshingRunning) { _refreshPending = true; return; }
         if (_dragCandidate || _dragActive) return; // 拖拽中不重建（图标视觉与捕获状态会失效），松手后下一轮再刷新
         _refreshingRunning = true;
         try
@@ -539,6 +545,11 @@ public partial class DockWindow : Window
         finally
         {
             _refreshingRunning = false;
+            if (_refreshPending)
+            {
+                _refreshPending = false;
+                if (IsLoaded) RefreshRunningApps();
+            }
         }
     }
 
@@ -599,7 +610,11 @@ public partial class DockWindow : Window
                 Tag = item,
             };
             var scale = new ScaleTransform(1.0, 1.0);
-            root.RenderTransform = scale;
+            var translate = new TranslateTransform(0.0, 0.0);
+            var transform = new TransformGroup();
+            transform.Children.Add(scale);
+            transform.Children.Add(translate);
+            root.RenderTransform = transform;
 
             var content = new Grid { Width = _iconSize, Height = _iconSize, Background = Brushes.Transparent };
             var haloBrush = new RadialGradientBrush();
@@ -618,13 +633,7 @@ public partial class DockWindow : Window
             var icon = item.Kind == DockSlotKind.App ? DockAppInfo.GetIcon(item.ExePath) : null;
             if (icon is not null)
             {
-                content.Children.Add(new Image
-                {
-                    Source = icon,
-                    Stretch = Stretch.Uniform,
-                    IsHitTestVisible = false,
-                    SnapsToDevicePixels = false,
-                });
+                content.Children.Add(DockIconAdapter.Create(icon, _iconSize));
             }
             else if (item.Kind != DockSlotKind.App)
             {
@@ -718,7 +727,7 @@ public partial class DockWindow : Window
             root.ContextMenu = BuildContextMenu(item);
 
             Stage.Children.Add(root);
-            _visuals.Add(new DockIconVisual { Root = root, Scale = scale, Halo = halo, Dot = dot });
+            _visuals.Add(new DockIconVisual { Root = root, Scale = scale, Translate = translate, Halo = halo, Dot = dot });
         }
 
         DockBackdrop.ContextMenu = BuildPlateMenu();
@@ -833,6 +842,13 @@ public partial class DockWindow : Window
         }
 
         if (!string.IsNullOrWhiteSpace(item.ExePath))
+        {
+            Add("更换图标…", () => ChangeDockIcon(item));
+            if (DockAppInfo.HasCustomIcon(item.ExePath))
+                Add("恢复默认图标", () => ResetDockIcon(item));
+        }
+
+        if (!string.IsNullOrWhiteSpace(item.ExePath))
             Add("在资源管理器中显示", () => RevealInExplorer(item.ExePath));
 
         menu.Items.Add(new Separator());
@@ -845,6 +861,49 @@ public partial class DockWindow : Window
         }
 
         return FinishMenu(menu);
+    }
+
+    private void ChangeDockIcon(DockAppItem item)
+    {
+        var exePath = (item.ExePath ?? string.Empty).Trim().Trim('"');
+        if (exePath.Length == 0) return;
+        var dialog = new Microsoft.Win32.OpenFileDialog
+        {
+            Title = "选择应用图标",
+            Filter = "图片 (*.ico;*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.ico;*.png;*.jpg;*.jpeg;*.bmp;*.webp|"
+                + "图标 (*.ico)|*.ico|图片 (*.png;*.jpg;*.jpeg;*.bmp;*.webp)|*.png;*.jpg;*.jpeg;*.bmp;*.webp|所有文件 (*.*)|*.*",
+            CheckFileExists = true,
+            Multiselect = false,
+        };
+        if (dialog.ShowDialog(this) != true) return;
+        var iconPath = dialog.FileName;
+        _settings.Update(s =>
+        {
+            s.DockCustomIcons = new Dictionary<string, string>(
+                s.DockCustomIcons ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase)
+            {
+                [exePath] = iconPath,
+            };
+            DockAppInfo.SetCustomIcons(s.DockCustomIcons);
+        });
+        _itemsSignature = string.Empty;
+        RefreshRunningApps();
+    }
+
+    private void ResetDockIcon(DockAppItem item)
+    {
+        var exePath = (item.ExePath ?? string.Empty).Trim().Trim('"');
+        if (exePath.Length == 0) return;
+        _settings.Update(s =>
+        {
+            var next = new Dictionary<string, string>(
+                s.DockCustomIcons ?? new Dictionary<string, string>(), StringComparer.OrdinalIgnoreCase);
+            next.Remove(exePath);
+            s.DockCustomIcons = next;
+            DockAppInfo.SetCustomIcons(s.DockCustomIcons);
+        });
+        _itemsSignature = string.Empty;
+        RefreshRunningApps();
     }
 
     private ContextMenu FinishMenu(ContextMenu menu)
@@ -1309,6 +1368,17 @@ public partial class DockWindow : Window
         _baseCenters = DockLayoutMath.ComputeBaseCenters(_items.Count, w, _iconSize, _spacing);
     }
 
+    /// <summary>诊断：当前第一枚图标的布局位置与动画变换。</summary>
+    internal string ProbeLayout()
+    {
+        if (_visuals.Count == 0) return "no visuals";
+        var v = _visuals[0];
+        return $"visuals={_visuals.Count} base0={(_baseCenters.Length > 0 ? _baseCenters[0] : -1):0.#} "
+            + $"left0={Canvas.GetLeft(v.Root):0.#} top0={Canvas.GetTop(v.Root):0.#} "
+            + $"tx0={v.Translate.X:0.#} ty0={v.Translate.Y:0.#} scale0={v.Scale.ScaleX:0.##} "
+            + $"progress={_showProgress:0.##} shown={_shown}";
+    }
+
     private double WindowWidth => double.IsFinite(Width) && Width > 0 ? Width : Math.Max(1.0, ActualWidth);
     private double WindowHeight => double.IsFinite(Height) && Height > 0 ? Height : Math.Max(1.0, ActualHeight);
 
@@ -1453,14 +1523,26 @@ public partial class DockWindow : Window
         for (var i = 0; i < n; i++)
         {
             var v = _visuals[i];
+            var baseCenter = i < _baseCenters.Length ? _baseCenters[i] : _centers[i];
+            var baseLeft = baseCenter - _iconSize / 2.0;
+            var baseTop = baseline - _iconSize;
+            // 布局位置只在尺寸 / 窗口宽度变化时设置一次；动画帧只改 Transform，避免每帧触发布局。
+            if (double.IsNaN(v.BaseLeft) || double.IsNaN(v.BaseTop)
+                || Math.Abs(v.BaseLeft - baseLeft) > 0.001 || Math.Abs(v.BaseTop - baseTop) > 0.001)
+            {
+                Canvas.SetLeft(v.Root, baseLeft);
+                Canvas.SetTop(v.Root, baseTop);
+                v.BaseLeft = baseLeft;
+                v.BaseTop = baseTop;
+            }
             if (_dragActive && i == _dragIndex)
             {
                 // 拖拽中的固定图标跟随指针、放大一点，方便判断落点。
                 var pointer = Mouse.GetPosition(this);
                 const double dragScale = 1.16;
                 v.Scale.ScaleX = v.Scale.ScaleY = dragScale;
-                Canvas.SetLeft(v.Root, pointer.X - _iconSize / 2.0);
-                Canvas.SetTop(v.Root, pointer.Y - _iconSize + _iconSize * dragScale / 2.0);
+                v.Translate.X = pointer.X - baseCenter;
+                v.Translate.Y = pointer.Y + _iconSize * dragScale / 2.0 - baseline;
                 v.Root.Opacity = _dragOutside ? 0.45 : 1.0;
                 continue;
             }
@@ -1477,9 +1559,9 @@ public partial class DockWindow : Window
                 }
             }
 
-            Canvas.SetLeft(v.Root, _centers[i] - _iconSize / 2.0);
-            Canvas.SetTop(v.Root, baseline - _iconSize - bounce);
             v.Scale.ScaleX = v.Scale.ScaleY = _scales[i];
+            v.Translate.X = _centers[i] - baseCenter;
+            v.Translate.Y = -bounce;
             v.Halo.Opacity = i < _glows.Length ? Math.Clamp(_glows[i] * 0.9, 0, 1) : 0.0;
             if (i < _items.Count)
                 v.Dot.Visibility = _items[i].IsRunning ? Visibility.Visible : Visibility.Collapsed;
@@ -1521,7 +1603,11 @@ public partial class DockWindow : Window
         if (DockLabelText.Text != name) DockLabelText.Text = name;
         _hoverLabelIndex = index;
         DockLabel.Visibility = Visibility.Visible;
-        DockLabel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+        if (_hoverLabelMeasuredIndex != index)
+        {
+            DockLabel.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            _hoverLabelMeasuredIndex = index;
+        }
         var labelWidth = DockLabel.DesiredSize.Width;
         var labelHeight = DockLabel.DesiredSize.Height;
         if (!(labelWidth > 0) || !(labelHeight > 0)) return;
@@ -1536,6 +1622,7 @@ public partial class DockWindow : Window
     private void HideHoverLabel()
     {
         _hoverLabelIndex = -1;
+        _hoverLabelMeasuredIndex = -1;
         if (DockLabel is not null && DockLabel.Visibility != Visibility.Collapsed)
             DockLabel.Visibility = Visibility.Collapsed;
     }
