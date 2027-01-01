@@ -70,7 +70,7 @@
         "description": "Windows 桌面小组件：25 张会真实折射壁纸的液态玻璃卡片，支持拖拽吸附、卡片分组、布局方案与贴边侧栏；首次启动可分别选择 Dock、顶部菜单栏与桌面小组件。",
         "applicationCategory": "UtilitiesApplication",
         "operatingSystem": "Windows 10 2004+ / Windows 11（x64 / arm64）",
-        "softwareVersion": "1.0.6",
+        "softwareVersion": "1.0.7",
         "downloadUrl": "https://github.com/JudeKwong/LiquidWidget/releases",
         "codeRepository": "https://github.com/JudeKwong/LiquidWidget",
         "license": "https://github.com/JudeKwong/LiquidWidget/blob/main/LICENSE",
@@ -81,7 +81,9 @@
           "拖拽吸附与布局方案",
           "卡片分组与贴边侧栏",
           "首次启动可选 Dock / 顶部菜单栏 / 桌面小组件",
-          "Dock 与顶部菜单栏（1.0.6 正式版）",
+          "Dock 与顶部菜单栏（1.0.7 正式版）",
+          "图标自动圆角与自定义 Dock 图标",
+          "菜单栏预加载与外部点击收回",
           "深色 / 浅色主题",
           "MIT 开源、可离线运行"
         ],
@@ -217,7 +219,7 @@
 <main id="main">
   <section class="hero wrap" id="top">
     <div class="hero-copy">
-      <p class="eyebrow"><span class="eyebrow-mark" aria-hidden="true"></span>Windows 桌面小组件<span class="eyebrow-sep">/</span><span class="mono">v<span data-version>1.0.6</span></span></p>
+      <p class="eyebrow"><span class="eyebrow-mark" aria-hidden="true"></span>Windows 桌面小组件<span class="eyebrow-sep">/</span><span class="mono">v<span data-version>1.0.7</span></span></p>
       <h1>桌面上的玻璃，<br><span>由你摆放。</span></h1>
       <p class="lede">二十五张常驻桌面的玻璃卡片。抓取窗口背后的真实桌面，做折射、色散与边沿高光——拖动的时候，光会跟着壁纸一起弯。<br>第一次打开时，还会先问你想开启哪些功能。</p>
       <div class="cta-row">
@@ -343,7 +345,7 @@
 
   <section class="section wrap reveal" id="shell">
     <header class="section-head">
-      <p class="kicker">桌面外壳 · 1.0.6 正式版</p>
+      <p class="kicker">桌面外壳 · 1.0.7 正式版</p>
       <h2>不止是卡片。<br><span>桌面从此有了边框。</span></h2>
       <p class="section-lede">底部一条会随鼠标抬起的 Dock，顶部一条安静的菜单栏。它们都在 Liquid Widget 里；首次启动时可选开启，之后也能在设置里修改。</p>
     </header>
@@ -367,9 +369,10 @@
         <div class="shell-copy">
           <p class="mini-label">DOCK</p>
           <h3>一条有求必应的程序坞。</h3>
-          <p>固定常用应用，也看见正在运行的窗口。默认是紧凑的 36px 图标与 2px 间距，大小和间距都能在设置里调；悬停放大、六档图标效果、全屏启动台，都在这一条里。</p>
+          <p>固定常用应用，也看见正在运行的窗口。默认 34px 图标与 6px 间距，大小和间距都能在设置里调；没有圆角矩形的图标会自动适配，右键即可更换自定义图标。</p>
           <ul class="ticks">
-            <li>紧凑默认，图标大小与间距可调</li>
+            <li>默认 34px 图标 / 6px 间距，自动圆角适配</li>
+            <li>自定义更换 Dock 应用图标，随时恢复默认</li>
             <li>六档图标效果与全屏启动台</li>
             <li>「不被窗口覆盖」默认开启，只预留实际显示的高度</li>
           </ul>
@@ -490,17 +493,17 @@
 
   <section class="section wrap reveal" id="whats-new">
     <header class="section-head">
-      <p class="kicker">更新 · 1.0.6</p>
-      <h2>这一版，<br><span>桌面从一次选择开始。</span></h2>
-      <p class="section-lede">首次启动引导、Dock 与菜单栏、深浅主题、MyDockFinder 常用功能与流畅度优化，都在 1.0.6 里。</p>
+      <p class="kicker">更新 · 1.0.7</p>
+      <h2>这一版，<br><span>菜单更顺手，玻璃更轻。</span></h2>
+      <p class="section-lede">菜单栏预加载与点击外部收回、Dock 图标自动适配与自定义、动画只更新变换、液态玻璃降频与唯一硬件加速开关，都在 1.0.7 里。</p>
     </header>
     <div class="release-ledger">
-      <article><h3>首次启动引导</h3><p>Dock、顶部菜单栏与桌面小组件三项分别询问，默认全开也可单独取消；之后随时能在设置里修改。</p></article>
-      <article><h3>Dock</h3><p>默认更紧凑的 36px 图标与 2px 间距，大小、间距、六档图标效果和全屏启动台都能调。</p></article>
-      <article><h3>顶部菜单栏</h3><p>后台应用列表带软件图标；CPU / 内存监视、天气、系统音量、输入法与状态面板都在顶部。</p></article>
-      <article><h3>深色 / 浅色主题</h3><p>默认深色，可切浅色；卡片、设置窗口、Dock、菜单栏与弹出菜单统一跟随。</p></article>
-      <article><h3>独立设置窗口</h3><p>放大到 960×840，使用自己的轻量液态玻璃，不受外观页搭配与滑杆控制。</p></article>
-      <article><h3>流畅度</h3><p>Dock 后台枚举、零分配悬停动画、隐藏窗口停抓屏，让常驻桌面时更跟手、更安静。</p></article>
+      <article><h3>菜单外部点击收回</h3><p>顶部菜单栏详情、Dock、卡片、托盘与输入框右键菜单，点开之后再点其他位置都会自动收回。</p></article>
+      <article><h3>菜单栏预加载</h3><p>空闲时预建详情面板并预热 Wi‑Fi 列表，悬停即准备内容；新增蓝牙、声音设备与 Wi‑Fi 开关。</p></article>
+      <article><h3>Dock 图标</h3><p>默认 34px 图标、6px 间距；未适配圆角矩形的自动裁剪或补圆角底板，也可右键换成自己的图标。</p></article>
+      <article><h3>Dock 流畅度</h3><p>图标动画只改 Transform、不再每帧布局；跟随显示器合成帧率，90 / 120 / 144Hz 屏可超过 60fps。</p></article>
+      <article><h3>液态玻璃性能</h3><p>设置窗口退出 16ms 快循环，菜单缩短快循环，玻璃补丁只在实际重叠时取快照。</p></article>
+      <article><h3>唯一硬件加速开关</h3><p>默认开启；液态玻璃、菜单栏、Dock 与所有右键菜单共用同一个开关，关闭后统一回退轻量不透明外观。</p></article>
     </div>
     <p class="release-foot"><a href="https://github.com/JudeKwong/LiquidWidget/releases" target="_blank" rel="noopener">完整更新记录 <span aria-hidden="true">↗</span></a></p>
   </section>
@@ -554,7 +557,7 @@
             <a class="dl-option" id="dlArm" href="https://github.com/JudeKwong/LiquidWidget/releases"><span>arm64 便携版</span><span>免安装</span><i aria-hidden="true">↗</i></a>
           </div>
         </div>
-        <p class="dl-meta">最新稳定版 <b data-version>1.0.6</b> · 当前用户安装，无需管理员权限 · 未签名，SmartScreen 可能提示</p>
+        <p class="dl-meta">最新稳定版 <b data-version>1.0.7</b> · 当前用户安装，无需管理员权限 · 未签名，SmartScreen 可能提示</p>
       </div>
       <aside class="dl-side">
         <p class="mini-label">一眼看全</p>
