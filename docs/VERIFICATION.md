@@ -596,3 +596,84 @@ LiquidWidget.exe --diagnose out\dockmenu-page6 --slot dockpage6 --page 6
 - 站点改动提交 `87c37b5`（`site: 官网同步 1.0.6 与首次启动引导`）并推送 `main`
 - Cloudflare Pages 部署：`npx wrangler pages deploy website --project-name liquid-widget --branch main` 成功（新部署 `https://203e7d6d.liquid-widget.pages.dev`）
 - 线上核对：`https://liquidwidget.judekwong.com/?v=1.0.6-check` 与 `https://liquid-widget.pages.dev/?v=1.0.6-check` 均返回 200；HTML 含「先问三件事」与 `1.0.6`，不再含「1.0.5 测试版」；线上 `styles.css` 返回 200 并含 `.onboarding-grid` 规则
+
+## 1.0.7 正式版发布（菜单栏完善、Dock 图标与液态玻璃性能）
+
+### 菜单栏与右键菜单
+
+- 新增 `DockSystem/UI/MenuDismissMonitor`：统一监听已打开的 WPF `ContextMenu`，新一次鼠标按下落在弹层内部时保留、落在 `MenuBarWindow` 本体时交给菜单栏的悬停/点击逻辑、其余位置全部收起；`GlassMenuStyler.CreateMenu` 已自动挂接
+- `MenuBarWindow` 的 20ms 光标轮询扩展为：无菜单时悬停按钮预热，菜单打开时悬停切换到另一按钮、点击菜单栏空白或再次点击当前按钮收回；`CloseActiveMenu()` 统一关菜单
+- 自绘 `GlassMenuWindow`（Dock / 卡片 / 托盘 / 输入框右键菜单）新增 25ms 外部点击监听：新按下不在主菜单或子菜单窗口句柄内即 `HideMenu`
+- 菜单栏空闲时 `PreloadFlyouts()` 预建 9 个详情面板并 `ApplyTemplate()`，网络面板提前扫描 Wi‑Fi；悬停 `WarmFlyoutForButton` 预热对应内容，`ShowFlyout` 在有效期（网络/后台应用 20s，其余 5s）内复用预热内容并移除时间戳
+- 新增「蓝牙」状态项与详情面板（开关、蓝牙和设备设置、发送/接收文件），`MenuBarShowBluetooth=true` 默认显示，可在「设置 → 菜单栏」关闭
+- 「声音」独立面板：状态、静音、音量滑杆、默认输出设备列表、切换输出设备、声音设置；此前音量按钮直接打开控制中心
+- 网络面板新增 Wi‑Fi 开关；控制中心、CPU/内存监视、天气、后台应用列表（带软件图标）保留
+
+### Dock 图标与帧循环
+
+- `DockLayoutMath` 默认值改为图标 **34 DIP**、间距 **6 DIP**，`AppSettings.EnsureDefaults` 将旧的 36/2/1.55/112/-5 组合自动迁移到 34/6；Dock 设置页文案同步
+- 新增 `DockIconAdapter`：按 `ImageSource` 弱引用缓存像素分析；四角不透明（最大 alpha ≥ 32）按 `size*0.22` 圆角裁剪；四角透明且主体覆盖不足 78% 时裁掉透明留白并放到中性灰圆角底板（内缩 76%）；已自带轮廓的原样显示。Dock、启动台（58px）与后台应用列表（24px）统一使用
+- 自定义图标：`AppSettings.DockCustomIcons`（忽略大小写）+ `DockAppInfo.SetCustomIcons`；Dock 右键「更换图标…」支持 ico/png/jpg/jpeg/bmp/webp，「恢复默认图标」移除映射；映射变化清空图标缓存，失败回退 exe 图标，`.ico` 选最大帧，其他格式 `BitmapImage` OnLoad+Freeze
+- `DockAppInfo.GetIcon` 缓存键含自定义路径与文件最后写入时间；App 启动与保存时同步映射
+- Dock 图标根改为 `TransformGroup(ScaleTransform, TranslateTransform)` 并设 `RenderTransformOrigin=(0.5,1)`；每帧只更新 `Translate` 与 `Scale`，`Canvas.Left/Top` 仅在尺寸/窗口宽度变化时设置；修正了初始 `BaseLeft=NaN` 导致守卫永不落位的问题，并保护悬停标签只在换图标时 `Measure`
+- `RefreshRunningApps` 重入时排队一次刷新；拖拽沿用同一变换，落点不再每帧设置 Canvas 坐标
+
+### 液态玻璃与唯一硬件加速
+
+- `LiquidGlassLayer` 新增 `RedrawBurstMs`（默认 700，0 表示不进入 16ms 快循环），`RequestRedraw` 与 `OnRenderSizeChanged` 按它设置快循环截止时间
+- `GlassChrome` 设置窗口（960×840）设 `RedrawBurstMs=0` 且 `IdleIntervalMs`：构造 1400、软件模式 2800；`OnActivated` 1400/2800 且不再 `RequestRedraw` 触发快循环；`OnDeactivated` 6000/10000
+- WPF 右键菜单玻璃 `IdleIntervalMs=90`、`RedrawBurstMs=220`；自绘玻璃菜单显示完成后 `IdleIntervalMs=600`、`RedrawBurstMs=0`
+- `GlassChrome.PatchBackdrop` 先做屏幕矩形重叠快检，无重叠时直接返回，不取 Z 序也不生成 `RenderTargetBitmap` 快照
+- 唯一 `HardwareAcceleration` 开关（`GpuInfo` / `Program.WantsHardwareAcceleration`，默认 true）继续控制 WPF 进程 `ProcessRenderMode`；新增 `GpuInfo.Requested` 判定：`GlassChrome.Activate` 与 `GlassMenuStyler.AttachGlass` 在关闭时直接回退不透明轻量外观，所有菜单/菜单栏/Dock/设置共用同一开关；设置页文案明确「唯一开关」；无新增第二个开关
+- 逐像素折射公式未改；`--selftest` 金色哈希仍为 `09268A4DD95E087A65E4130C68B001BE6A427908A4B26D1144015B6F6B53B7FB`
+
+### 构建与隔离验证
+
+- 版本定为 **1.0.7**：`Program.VersionText=1.0.7`，csproj `Version=1.0.7` / `InformationalVersion=1.0.7` / `AssemblyVersion=FileVersion=1.0.7.0`
+- `dotnet build LiquidWidget.sln -c Release`：0 错误，仅 2 条既有 `QuickSwitchService._wifiPresent/_btPresent` 未使用字段警告；x64、arm64 `dotnet publish -r win-x64|win-arm64 --self-contained true -p:PublishSingleFile=true -p:IncludeNativeLibrariesForSelfExtract=true -p:EnableCompressionInSingleFile=true` 成功；`installer\build-installer.ps1 -Version 1.0.7` 成功
+- PE Machine：x64 `0x8664`、arm64 `0xAA64`；正式 x64 便携版 `FileVersion=1.0.7.0`、`ProductVersion=1.0.7`、`--selftest` 通过
+- 旧默认迁移隔离诊断（临时配置 `DockIconSize=36, DockIconSpacing=2`）：输出 `dock: icon=34 spacing=6`；UI 树 13 个根图标均 34×34，X 依次 1023、1063、1103…（间距 40 DIP = 34 + 6），背景胶囊 534×50 位于 1013
+- 菜单预加载隔离诊断：`flyouts: menus=15 templated=15 warm=1 networkWarm=True`（15 = 既有 6 个菜单 + 9 个详情面板）；`--probe-menus`：`opened=True onBarDismiss=False onDockDismiss=True`、`activeOpenAfterOutside=False`，覆盖由 `MenuBarWindow` 打开网络面板、菜单栏本体保留、Dock/外部窗口触发收起及已打开菜单确实关闭
+- 自定义图标隔离诊断（notepad→不透明洋红方块 PNG、mspaint→透明底橙色小方块 PNG、explorer→青色 `.ico`）：`customIcons=3`；Dock PNG 像素抽样：洋红方块角点 `(54,53,55)` 为 Dock 底色、内部 `(230,30,160)`、中心白色，证明圆角裁剪；透明小方块角点底色、近角 `(74,78,87)` 为中性灰圆角底板、中心橙红 `(255,69,0)`，证明自动底板与内缩；`.ico` 内部青色 `(0,128,128)`、中心黄色，证明 `.ico` 解码与裁剪
+- 关闭硬件加速隔离诊断（`HardwareAcceleration=false`）：`render: … 已关闭硬件加速 · 硬件加速=关`；`dock: icon=34 spacing=6`；Dock 回退底色 alpha=255；菜单仍完成预加载（`menus=15 templated=15 warm=1 networkWarm=True`）
+- 正式 x64 发布资产隔离诊断（settings2，3 个自定义图标）：退出码 0；`FileVersion=1.0.7.0`；`customIcons=3`、`menus=15 templated=15 warm=1 networkWarm=True`、`opened=True onBarDismiss=False onDockDismiss=True activeOpenAfterOutside=False`、`background apps: buttons=9 images=9`、`progress=1 shown=True`
+- 诊断辅助：新增 `--probe-flyouts`、`--probe-dock`、`--probe-menus`；`UiDump` 遍历窗口前先 `UpdateLayout()`，避免刚重建的图标报告 0,0
+- 官网本地校验：HTML 重复 ID 0、缺失锚点 0、缺失 SVG 符号 0；JSON-LD 可解析且 `softwareVersion=1.0.7`；`node --check website/app.js` 通过；CSS 花括号 337/337；`git diff --check` 无问题
+- **未做真实鼠标逐项点击**：尝试 Computer Use 附加隔离实例时审批超时，按规则未重试；改以 `--probe-menus` 验证菜单打开、分类与关闭逻辑，未对用户桌面发送任何合成点击。此前旧设置窗口/独立验收也未覆盖真实鼠标操作
+- **未实测帧率数值**：未在 90/120/144Hz 屏幕上采样实际 FPS；动画仍由 `CompositionTarget.Rendering` 跟随显示器合成帧率，60Hz 屏物理上限为 60fps，软件无法超过
+- **MSI 未在本机执行安装/卸载实跑**（避免改动已安装环境）；只验证构建成功与文件哈希
+- 未新增 HLSL / GPU 计算着色器；玻璃逐像素折射仍为 CPU 合成
+
+### 构建资产（上传 GitHub Release 后已清理暂存）
+
+| 资产 | 大小（字节） | SHA-256 |
+| --- | ---: | --- |
+| `LiquidWidget-1.0.7-windows-x64-portable.exe` | 73,191,383 | `6fb722836c173b1c6a7b26afefce902628684f7fb0c14ba217a03d9144f1facc` |
+| `LiquidWidget-1.0.7-windows-arm64-portable.exe` | 69,393,999 | `b9e73d92f3888ee34099253fac5aafaf89c1d80dbb5ba5dafa64bd683bab66e4` |
+| `LiquidWidget-1.0.7-windows-x64-installer.msi` | 66,424,832 | `136c17637adf9dac0a20366cb4f576d9221510b1768c82d692fd5f40df96a0ba` |
+| `SHA256SUMS.txt` | 333 | `b279387b3e6d1f9578d60022c88fb8803ef07605f67975dc3f1d59ab3cfe4f09` |
+
+### GitHub Release 核对（1.0.7）
+
+- Release：`Liquid Widget 1.0.7`，`https://github.com/JudeKwong/LiquidWidget/releases/tag/v1.0.7`；`isDraft=false`、`isPrerelease=false`，`releases/latest` 返回 `v1.0.7`
+- 标签 `v1.0.7` 指向发布提交 `0c81637dc8d14008dbe47a0007c9d3c0167f291f`（`Release 1.0.7: menu dismissal, preload, Dock icons and glass performance`），远端 `main` 已推送
+- 远端资产（`gh release view v1.0.7 --json assets`）：
+
+| 资产 | 字节数 | 远端 digest SHA-256 | 本地一致 |
+| --- | ---: | --- | --- |
+| `LiquidWidget-1.0.7-windows-arm64-portable.exe` | 69,393,999 | `b9e73d92f3888ee34099253fac5aafaf89c1d80dbb5ba5dafa64bd683bab66e4` | 是 |
+| `LiquidWidget-1.0.7-windows-x64-installer.msi` | 66,424,832 | `136c17637adf9dac0a20366cb4f576d9221510b1768c82d692fd5f40df96a0ba` | 是 |
+| `LiquidWidget-1.0.7-windows-x64-portable.exe` | 73,191,383 | `6fb722836c173b1c6a7b26afefce902628684f7fb0c14ba217a03d9144f1facc` | 是 |
+| `SHA256SUMS.txt` | 333 | `b279387b3e6d1f9578d60022c88fb8803ef07605f67975dc3f1d59ab3cfe4f09` | 是 |
+
+- 远端 4 个资产齐全、无多余资产；`SHA256SUMS.txt` 中三个包哈希与 GitHub API digest 一致
+- 本地 `releases\1.0.7\` 仅保留 x64 便携版文件夹（1 个 exe，73,191,383 B）；`build\release-1.0.7`、`build\publish-x64`、`build\publish-arm64`、MSI 与 wixpdb 暂存已在上传核对后删除；未改动 1.0.6 目录
+- 未向发布目录或上传写入配置、账号、密钥、日志
+
+### 官网同步 1.0.7
+
+- `website/index.html`：版本号与 JSON-LD `softwareVersion` 改为 1.0.7；`featureList` 新增「图标自动圆角与自定义 Dock 图标」「菜单栏预加载与外部点击收回」；桌面外壳 Dock 文案改为 34px/6px、自动圆角与右键换图标；更新亮点改为 1.0.7 的菜单外部收回、菜单栏预加载、Dock 图标、Dock 流畅度、液态玻璃性能与唯一硬件加速开关
+- 同步 `website/sitemap.xml` 的 `lastmod=2027-01-01`、`website/README.md` 的版本说明
+- 站点提交 `9654757`（`site: 官网同步 1.0.7 菜单、Dock 图标与玻璃性能`）并推送 `main`
+- Cloudflare Pages：`npx wrangler pages deploy website --project-name liquid-widget --branch main` 成功（新部署 `https://ee9a8a53.liquid-widget.pages.dev`）
+- 线上核对：`https://liquidwidget.judekwong.com/?v=1.0.7-check` 与 `https://liquid-widget.pages.dev/?v=1.0.7-check` 均返回 200、41,636 B；HTML 含 `1.0.7`、`34px 图标` 与「菜单外部点击收回」，不含 `1.0.6` 与 `36px 图标`；线上 `styles.css` 返回 200 且含 `.onboarding-grid`；随机路径返回 404 与自定义 404 文案
